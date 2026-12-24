@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.blue.R
 import com.example.blue.core.util.AmountUtils
 import com.example.blue.data.local.dao.ExpenseTopicDao
 import com.example.blue.data.local.dao.TOPIC_PAGE_SIZE
@@ -145,14 +146,19 @@ internal fun rememberTopicState(dao: ExpenseTopicDao): TopicActions {
 @Composable
 internal fun TopicSummaryCard(dao: ExpenseTopicDao, actions: TopicActions) {
     val topics by remember(dao) { dao.observeTopics(4) }.collectAsStateWithLifecycle(emptyList())
-    RefinedCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("专题账单", Modifier.weight(1f), color = RefinedInk,
-                style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            TextButton(onClick = actions.add) { Text("＋ 新增") }
-        }
+    RefinedCard(
+        title = "专题账单",
+        subtitle = "按自选时段统计支出",
+        iconRes = R.drawable.ic_wallet,
+        headerAction = {
+            TextButton(onClick = actions.add, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                Text("＋ 新增", color = RefinedBlue, maxLines = 1)
+            }
+        },
+    ) {
         if (topics.isEmpty()) {
-            Text("选定起止时间，单独统计一次旅行或出差的花费。", color = RefinedMuted)
+            Text("新建专题，单独查看一次旅行或出差的花费。", color = RefinedMuted,
+                style = MaterialTheme.typography.bodyMedium)
         }
         topics.take(3).forEach { topic ->
             key(topic.id) { TopicLink(dao, topic, actions.open) }

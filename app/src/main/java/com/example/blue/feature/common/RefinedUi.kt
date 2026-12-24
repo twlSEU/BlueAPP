@@ -55,6 +55,7 @@ internal fun RefinedCard(
     subtitle: String? = null,
     iconRes: Int? = null,
     accent: Color = RefinedBlue,
+    headerAction: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val shape = RoundedCornerShape(24.dp)
@@ -83,6 +84,7 @@ internal fun RefinedCard(
                             Text(subtitle, fontSize = 12.sp, lineHeight = 18.sp, letterSpacing = 0.sp, color = RefinedMuted)
                         }
                     }
+                    headerAction?.invoke()
                 }
             }
             content()

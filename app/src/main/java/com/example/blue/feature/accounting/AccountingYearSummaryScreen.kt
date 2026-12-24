@@ -445,70 +445,6 @@ private fun YearMetricTile(label: String, value: String, modifier: Modifier = Mo
 }
 
 @Composable
-internal fun CategoryShareCard(
-    title: String,
-    emptyText: String,
-    categories: List<AccountCategoryAggregate>,
-    accent: Color,
-) {
-    val slices = remember(categories) { categorySlices(categories) }
-    val total = remember(categories) { categories.sumOf { it.totalInCents } }
-    YearSummaryCard(title = title, supportingText = if (total > 0L) "按金额统计" else emptyText) {
-        if (total <= 0L) {
-            Text(emptyText, style = MaterialTheme.typography.bodyMedium, color = YearSummaryMuted)
-        } else {
-            slices.forEachIndexed { index, slice ->
-                val fraction = (slice.amountInCents.toDouble() / total.toDouble()).toFloat().coerceIn(0f, 1f)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        slice.label,
-                        modifier = Modifier.weight(1f),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = YearSummaryText,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "${(fraction * 1000).toInt() / 10f}%",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = accent,
-                    )
-                }
-                Spacer(Modifier.height(7.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .background(accent.copy(alpha = 0.07f), CircleShape),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fraction.coerceAtLeast(0.012f))
-                            .height(6.dp)
-                            .background(accent.copy(alpha = 0.82f - index * 0.08f), CircleShape),
-                    )
-                }
-                if (index != slices.lastIndex) Spacer(Modifier.height(12.dp))
-            }
-        }
-    }
-}
-
-private data class CategorySlice(val label: String, val amountInCents: Long)
-
-private fun categorySlices(categories: List<AccountCategoryAggregate>): List<CategorySlice> {
-    val sorted = categories.filter { it.totalInCents > 0L }.sortedByDescending { it.totalInCents }
-    if (sorted.size <= MAX_VISIBLE_CATEGORIES) {
-        return sorted.map { CategorySlice(it.categoryName, it.totalInCents) }
-    }
-    val visible = sorted.take(MAX_VISIBLE_CATEGORIES - 1).map {
-        CategorySlice(it.categoryName, it.totalInCents)
-    }
-    val other = sorted.drop(MAX_VISIBLE_CATEGORIES - 1).sumOf { it.totalInCents }
-    return visible + CategorySlice("其他", other)
-}
-
-@Composable
 private fun YearSummaryCard(
     title: String,
     supportingText: String,
@@ -685,4 +621,3 @@ private fun AccountingYearSummaryEmptyPreview() {
 }
 
 private const val MIN_SUPPORTED_YEAR = 1900
-private const val MAX_VISIBLE_CATEGORIES = 6
