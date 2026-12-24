@@ -1,5 +1,6 @@
 package com.example.blue.data.repository
 
+import com.example.blue.data.local.dao.ExpenseTopicDao
 import com.example.blue.data.local.entity.AccountCategoryEntity
 import com.example.blue.data.local.entity.AccountEntryEntity
 import com.example.blue.data.local.entity.AccountEntryWithCategory
@@ -55,6 +56,8 @@ data class AccountCategoryAggregate(
 )
 
 interface AccountRepository {
+    val topics: ExpenseTopicDao
+
     fun observeYear(year: Int): Flow<List<AccountEntryWithCategory>>
 
     fun observeMonth(yearMonth: YearMonth): Flow<List<AccountEntryWithCategory>>
@@ -93,7 +96,7 @@ interface AccountRepository {
 
     suspend fun saveCategory(category: AccountCategoryEntity)
 
-    suspend fun setCustomCategoryActive(
+    suspend fun setCategoryActive(
         id: String,
         isActive: Boolean,
     )

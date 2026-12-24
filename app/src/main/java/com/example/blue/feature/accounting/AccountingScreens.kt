@@ -104,6 +104,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.blue.R
 import com.example.blue.core.util.AmountUtils
+import com.example.blue.data.retiredExpenseIds
 import com.example.blue.data.local.entity.AccountCategoryEntity
 import com.example.blue.data.local.entity.AccountEntryEntity
 import com.example.blue.data.local.entity.AccountEntryWithCategory
@@ -702,9 +703,10 @@ fun AccountEditorScreen(
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
     var showOtherCategories by rememberSaveable { mutableStateOf(false) }
     val type = AccountType.valueOf(typeName)
-    val categories by remember(repository, type) {
-        repository.observeCategories(type)
+    val allCategories by remember(repository, type, entryId) {
+        repository.observeCategories(type, includeInactive = entryId != null)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val categories = allCategories.filter { it.isActive || it.id == loaded?.entry?.categoryId }
     val scope = rememberCoroutineScope()
     val primaryCategories = categories.take(3)
     val remainingCategories = categories.drop(3)
@@ -730,7 +732,8 @@ fun AccountEditorScreen(
             }
         }
     }
-    LaunchedEffect(categories, type) {
+    LaunchedEffect(categories, type, initialized, loaded) {
+        if (categories.isEmpty() || !initialized || (entryId != null && loaded == null)) return@LaunchedEffect
         if (categories.any { it.type != type }) return@LaunchedEffect
         if (categoryId !in categories.map { it.id }) {
             categoryId = categories.firstOrNull()?.id.orEmpty()
@@ -745,7 +748,7 @@ fun AccountEditorScreen(
         when {
             cents == null -> onShowMessage("金额必须大于 0，且最多两位小数", true)
             name.isBlank() -> onShowMessage("名称不能为空", true)
-            categoryId.isBlank() -> onShowMessage("请选择分类", true)
+            categories.none { it.id == categoryId && it.type == type } -> onShowMessage("请选择分类", true)
             parsedDate == null || parsedTime == null -> onShowMessage("账目日期或时间无效", true)
             else -> scope.launch {
                 saving = true
@@ -821,6 +824,7 @@ fun AccountEditorScreen(
             item(key = "category") {
                 AccountCategorySelectionCard(
                     categories = primaryCategories,
+                    expandedSelection = remainingCategories.firstOrNull { it.id == categoryId }?.name,
                     selectedCategoryId = categoryId,
                     hasMoreCategories = remainingCategories.isNotEmpty(),
                     onCategorySelected = { categoryId = it.id },
@@ -949,7 +953,7 @@ fun CategoryScreen(
                         Spacer(Modifier.width(10.dp))
                         Button(
                             onClick = ::addCategory,
-                            enabled = newName.isNotBlank(),
+                            enabled = newName.isNotBlank() && categories.none { it.name == newName.trim() },
                             modifier = Modifier.height(56.dp),
                             shape = RoundedCornerShape(16.dp),
                             colors = ButtonDefaults.buttonColors(
@@ -964,11 +968,11 @@ fun CategoryScreen(
                     }
                 }
             }
-            items(categories, key = AccountCategoryEntity::id) { category ->
+            items(categories.sortedBy { !it.isActive }, key = AccountCategoryEntity::id) { category ->
                 AccountCategoryCard(
                     category = category,
                     onActiveChange = { active ->
-                        scope.launch { repository.setCustomCategoryActive(category.id, active) }
+                        scope.launch { repository.setCategoryActive(category.id, active) }
                     },
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(180),
@@ -1815,6 +1819,7 @@ private fun AccountCategorySelectionCard(
     categories: List<AccountCategoryEntity>,
     selectedCategoryId: String,
     hasMoreCategories: Boolean,
+    expandedSelection: String? = null,
     onCategorySelected: (AccountCategoryEntity) -> Unit,
     onExpand: () -> Unit,
     onManageCategories: () -> Unit,
@@ -1869,6 +1874,7 @@ private fun AccountCategorySelectionCard(
                 }
                 AccountExpandCategoryChip(
                     enabled = hasMoreCategories,
+                    selection = expandedSelection,
                     onClick = onExpand,
                     modifier = Modifier.weight(1f),
                 )
@@ -1921,6 +1927,7 @@ private fun AccountCategoryChip(
 
 @Composable
 private fun AccountExpandCategoryChip(
+    selection: String?,
     enabled: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1946,7 +1953,9 @@ private fun AccountExpandCategoryChip(
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                "展开",
+                selection ?: "展开",
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (enabled) AccountingAccent else AccountingMuted.copy(alpha = 0.42f),
             )
@@ -2241,12 +2250,16 @@ private fun AccountCategoryCard(
                     color = AccountingText,
                 )
                 Text(
-                    if (category.isDefault) "系统默认分类" else "自定义分类",
+                    when {
+                        !category.isActive -> "已停用"
+                        category.isDefault -> "系统默认分类"
+                        else -> "自定义分类"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = AccountingMuted,
                 )
             }
-            if (category.isDefault) {
+            if (category.isDefault && category.id !in retiredExpenseIds) {
                 Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFF0F4F7)) {
                     Text(
                         "默认",
@@ -2694,7 +2707,7 @@ private fun accountingPreviewCategories(type: AccountType): List<AccountCategory
     val names = if (type == AccountType.INCOME) {
         listOf("工资", "奖金", "兼职", "理财", "报销", "礼金", "其他")
     } else {
-        listOf("餐饮", "交通", "购物", "居住", "娱乐", "医疗", "学习", "通讯", "人情", "其他")
+        listOf("餐饮", "交通", "娱乐", "医疗健康", "生活用品", "学习办公", "其他支出")
     }
     return names.mapIndexed { index, name -> accountingPreviewCategory(name, type, index) }
 }

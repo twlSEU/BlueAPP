@@ -331,7 +331,7 @@ private fun AccountingBrowseFilters(
         }
     }
     val commonCategories = remember(visibleCategories) {
-        val preferredNames = listOf("餐饮", "交通", "购物")
+        val preferredNames = listOf("餐饮", "交通", "娱乐")
         val preferred = preferredNames.mapNotNull { name -> visibleCategories.firstOrNull { it.name == name } }
         preferred + visibleCategories.filterNot { it in preferred }.take((3 - preferred.size).coerceAtLeast(0))
     }
@@ -789,7 +789,7 @@ private fun BrowseFilterChip(
 private fun browseCategoryIconRes(name: String): Int = when (name) {
     "餐饮" -> R.drawable.ic_food
     "交通" -> R.drawable.ic_transport
-    "购物" -> R.drawable.ic_shopping
+    "生活用品" -> R.drawable.ic_shopping
     else -> R.drawable.ic_tag
 }
 

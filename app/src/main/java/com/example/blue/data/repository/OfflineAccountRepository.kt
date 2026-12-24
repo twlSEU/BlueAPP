@@ -1,6 +1,9 @@
 package com.example.blue.data.repository
 
+import com.example.blue.core.util.AmountUtils
+import com.example.blue.data.expenseDefaults
 import com.example.blue.data.local.dao.AccountDao
+import com.example.blue.data.local.dao.ExpenseTopicDao
 import com.example.blue.data.local.entity.AccountCategoryEntity
 import com.example.blue.data.local.entity.AccountEntryEntity
 import com.example.blue.data.local.entity.AccountEntryWithCategory
@@ -8,9 +11,18 @@ import com.example.blue.model.AccountType
 import java.time.LocalDate
 import java.time.YearMonth
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val browseAmountPattern = Regex("""[¥￥]?\s*((?:[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+)(?:\.[0-9]{1,2})?|\.[0-9]{1,2})元?""")
+
+internal fun browseKeywordCents(keyword: String): Long? {
+    val amount = browseAmountPattern.matchEntire(keyword.trim())?.groupValues?.get(1) ?: return null
+    return AmountUtils.parseToCents(amount.replace(",", ""))
+}
 
 class OfflineAccountRepository(
     private val accountDao: AccountDao,
+    override val topics: ExpenseTopicDao,
 ) : AccountRepository {
     override fun observeYear(year: Int): Flow<List<AccountEntryWithCategory>> =
         accountDao.observeEntries(
@@ -38,6 +50,7 @@ class OfflineAccountRepository(
             categoryId = filter.categoryId,
             type = filter.type,
             keyword = filter.keyword.trim(),
+            keywordCents = browseKeywordCents(filter.keyword),
         )
     }
 
@@ -50,6 +63,7 @@ class OfflineAccountRepository(
         validateFilter(filter)
         validatePage(limit, offset)
         val keyword = filter.keyword.trim()
+        val keywordCents = browseKeywordCents(keyword)
         return when (sort.field) {
             AccountBrowseSortField.TIME -> if (sort.ascending) {
                 accountDao.getEntryPageByTimeAscending(
@@ -58,6 +72,7 @@ class OfflineAccountRepository(
                     filter.categoryId,
                     filter.type,
                     keyword,
+                    keywordCents,
                     limit,
                     offset,
                 )
@@ -68,6 +83,7 @@ class OfflineAccountRepository(
                     filter.categoryId,
                     filter.type,
                     keyword,
+                    keywordCents,
                     limit,
                     offset,
                 )
@@ -79,6 +95,7 @@ class OfflineAccountRepository(
                     filter.categoryId,
                     filter.type,
                     keyword,
+                    keywordCents,
                     limit,
                     offset,
                 )
@@ -89,6 +106,7 @@ class OfflineAccountRepository(
                     filter.categoryId,
                     filter.type,
                     keyword,
+                    keywordCents,
                     limit,
                     offset,
                 )
@@ -120,7 +138,12 @@ class OfflineAccountRepository(
     override fun observeCategories(
         type: AccountType,
         includeInactive: Boolean,
-    ): Flow<List<AccountCategoryEntity>> = accountDao.observeCategories(type, includeInactive)
+    ): Flow<List<AccountCategoryEntity>> =
+        accountDao.observeCategories(type, includeInactive).map { categories ->
+            if (type != AccountType.EXPENSE) categories else categories.sortedBy { category ->
+                expenseDefaults.keys.indexOf(category.id).takeIf { it >= 0 } ?: Int.MAX_VALUE
+            }
+        }
 
     override suspend fun getAllCategories(): List<AccountCategoryEntity> =
         accountDao.getAllCategories()
@@ -140,11 +163,11 @@ class OfflineAccountRepository(
         accountDao.upsertCategory(category)
     }
 
-    override suspend fun setCustomCategoryActive(
+    override suspend fun setCategoryActive(
         id: String,
         isActive: Boolean,
     ) {
-        accountDao.setCustomCategoryActive(
+        accountDao.setCategoryActive(
             id = id,
             isActive = isActive,
             updatedAt = System.currentTimeMillis(),
@@ -178,14 +201,14 @@ class OfflineAccountRepository(
 }
 
 private fun defaultCategories(timestamp: Long): List<AccountCategoryEntity> {
-    val expense = listOf("餐饮", "交通", "购物", "居住", "娱乐", "医疗", "学习", "通讯", "人情", "其他")
+
     val income = listOf("工资", "奖金", "兼职", "理财", "报销", "礼金", "其他")
 
     return buildList {
-        expense.forEachIndexed { index, name ->
+        expenseDefaults.entries.forEachIndexed { index, (id, name) ->
             add(
                 AccountCategoryEntity(
-                    id = "default-expense-$index",
+                    id = id,
                     name = name,
                     type = AccountType.EXPENSE,
                     isDefault = true,

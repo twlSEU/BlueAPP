@@ -102,7 +102,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
     }
 
     override val accountRepository: AccountRepository by lazy {
-        OfflineAccountRepository(accountDao = database.accountDao())
+        OfflineAccountRepository(accountDao = database.accountDao(), topics = database.expenseTopicDao())
     }
 
     override fun initialize() {

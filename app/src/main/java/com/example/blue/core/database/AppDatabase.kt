@@ -4,7 +4,11 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
+import com.example.blue.data.availableCategoryName
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.blue.data.local.dao.ExpenseTopicDao
+import com.example.blue.data.local.entity.ExpenseTopic
+import com.example.blue.data.local.entity.TopicExclusion
 import com.example.blue.data.local.dao.AccountDao
 import com.example.blue.data.local.dao.DiaryDao
 import com.example.blue.data.local.dao.HomeDao
@@ -28,6 +32,8 @@ import com.example.blue.data.local.entity.TimeProfileEntity
         DiaryImageEntity::class,
         DiaryMoodEntity::class,
         AccountEntryEntity::class,
+        ExpenseTopic::class,
+        TopicExclusion::class,
         AccountCategoryEntity::class,
         SleepRecordEntity::class,
         TimeProfileEntity::class,
@@ -35,7 +41,7 @@ import com.example.blue.data.local.entity.TimeProfileEntity
         RecordTypeEntity::class,
         NumericRecordEntity::class,
     ],
-    version = 7,
+    version = 9,
     exportSchema = true,
 )
 @TypeConverters(DatabaseConverters::class)
@@ -43,6 +49,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun homeDao(): HomeDao
 
     abstract fun diaryDao(): DiaryDao
+
+    abstract fun expenseTopicDao(): ExpenseTopicDao
 
     abstract fun accountDao(): AccountDao
 
@@ -176,6 +184,64 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Freeze v8 names here so later picker changes cannot alter this migration.
+                val renamed = mapOf(
+                    "default-expense-2" to "生活用品",
+                    "default-expense-5" to "医疗健康",
+                    "default-expense-6" to "学习办公",
+                    "default-expense-9" to "其他支出",
+                )
+                val occupied = mutableSetOf<String>()
+                db.query("SELECT name FROM account_categories WHERE type = 'EXPENSE'").use {
+                    while (it.moveToNext()) occupied.add(it.getString(0))
+                }
+                for ((id, name) in renamed) {
+                    if (name in occupied) {
+                        val customName = availableCategoryName(name, occupied)
+                        db.execSQL(
+                            "UPDATE account_categories SET name = ? WHERE type = 'EXPENSE' AND isDefault = 0 AND name = ?",
+                            arrayOf(customName, name),
+                        )
+                        occupied.add(customName)
+                    }
+                    db.execSQL(
+                        "UPDATE account_categories SET name = ? WHERE id = ? AND isDefault = 1 AND type = 'EXPENSE'",
+                        arrayOf(name, id),
+                    )
+                }
+                db.execSQL(
+                    """
+                    UPDATE account_categories SET isActive = 0
+                    WHERE type = 'EXPENSE' AND isDefault = 1
+                    AND id IN ('default-expense-3', 'default-expense-7', 'default-expense-8')
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE expense_topics (
+                        id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL, startAt TEXT NOT NULL,
+                        endAt TEXT NOT NULL, note TEXT NOT NULL, updatedAt INTEGER NOT NULL
+                    )
+                """.trimIndent())
+                db.execSQL("""
+                    CREATE TABLE expense_topic_exclusions (
+                        topicId TEXT NOT NULL, entryId TEXT NOT NULL, PRIMARY KEY(topicId, entryId),
+                        FOREIGN KEY(topicId) REFERENCES expense_topics(id) ON DELETE CASCADE,
+                        FOREIGN KEY(entryId) REFERENCES account_entries(id) ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX index_expense_topic_exclusions_entryId ON expense_topic_exclusions(entryId)")
+                db.execSQL("DROP INDEX IF EXISTS index_account_entries_type")
+                db.execSQL("CREATE INDEX index_account_entries_type_entryDate_entryTime_id ON account_entries(type, entryDate, entryTime, id)")
+            }
+        }
+
         val MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -183,6 +249,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_4_5,
             MIGRATION_5_6,
             MIGRATION_6_7,
+            MIGRATION_7_8,
+            MIGRATION_8_9,
         )
     }
 }

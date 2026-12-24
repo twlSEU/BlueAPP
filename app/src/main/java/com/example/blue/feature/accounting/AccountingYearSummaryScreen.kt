@@ -102,7 +102,9 @@ fun AccountingYearSummaryScreen(
     )
     val uiState by summaryViewModel.uiState.collectAsStateWithLifecycle()
 
+    val topicState = rememberTopicState(repository.topics)
     AccountingYearSummaryContent(
+        topics = { TopicSummaryCard(repository.topics, topicState) },
         uiState = uiState,
         onYearChange = { if (it >= MIN_SUPPORTED_YEAR) summaryViewModel.selectYear(it) },
         onRetry = summaryViewModel::retry, onBack = onBack, showTopBar = showTopBar,
@@ -116,6 +118,7 @@ private fun AccountingYearSummaryContent(
     onRetry: () -> Unit,
     onBack: () -> Unit,
     showTopBar: Boolean,
+    topics: @Composable () -> Unit = {},
 ) {
     Scaffold(
         containerColor = YearSummaryBackground,
@@ -217,6 +220,7 @@ private fun AccountingYearSummaryContent(
                                 dailyAverageInCents = roundedAverage(summary.expenseInCents, dayDivisor),
                             )
                         }
+                        item(key = "topics") { topics() }
                         item(key = "expense-categories") {
                             CategoryShareCard(
                                 title = "支出分类占比",
@@ -234,6 +238,9 @@ private fun AccountingYearSummaryContent(
                             )
                         }
                     }
+                }
+                if (uiState.isEmpty || uiState.errorMessage != null || uiState.isLoading) {
+                    item(key = "topics") { topics() }
                 }
             }
         }
@@ -438,7 +445,7 @@ private fun YearMetricTile(label: String, value: String, modifier: Modifier = Mo
 }
 
 @Composable
-private fun CategoryShareCard(
+internal fun CategoryShareCard(
     title: String,
     emptyText: String,
     categories: List<AccountCategoryAggregate>,
@@ -606,7 +613,7 @@ private fun YearSummaryErrorCard(
     }
 }
 
-private fun roundedAverage(totalInCents: Long, divisor: Int): Long {
+internal fun roundedAverage(totalInCents: Long, divisor: Int): Long {
     if (totalInCents <= 0L || divisor <= 0) return 0L
     val quotient = totalInCents / divisor
     val remainder = totalInCents % divisor
@@ -622,9 +629,9 @@ private fun accountingSummaryPreviewState(): AccountingYearSummaryUiState {
     val categories = listOf(
         AccountCategoryAggregate("dining", "餐饮", AccountType.EXPENSE, expense * 30 / 100, 68),
         AccountCategoryAggregate("housing", "居住", AccountType.EXPENSE, expense * 27 / 100, 9),
-        AccountCategoryAggregate("shopping", "购物", AccountType.EXPENSE, expense * 18 / 100, 24),
+        AccountCategoryAggregate("shopping", "生活用品", AccountType.EXPENSE, expense * 18 / 100, 24),
         AccountCategoryAggregate("transport", "交通", AccountType.EXPENSE, expense * 12 / 100, 42),
-        AccountCategoryAggregate("other", "其他", AccountType.EXPENSE, expense * 13 / 100, 18),
+        AccountCategoryAggregate("other", "其他支出", AccountType.EXPENSE, expense * 13 / 100, 18),
         AccountCategoryAggregate("salary", "工资", AccountType.INCOME, income * 95 / 100, 9),
         AccountCategoryAggregate("bonus", "奖金", AccountType.INCOME, income * 5 / 100, 2),
     )

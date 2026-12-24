@@ -7,6 +7,8 @@ import com.example.blue.core.database.AppDatabase
 import com.example.blue.core.util.AmountUtils
 import com.example.blue.data.local.DiaryImageStorage
 import com.example.blue.data.local.TimeImageStorage
+import com.example.blue.data.local.entity.ExpenseTopic
+import com.example.blue.data.local.entity.TopicExclusion
 import com.example.blue.data.local.entity.AccountCategoryEntity
 import com.example.blue.data.local.entity.AccountEntryEntity
 import com.example.blue.data.local.entity.DiaryEntity
@@ -23,6 +25,7 @@ import com.example.blue.data.local.entity.NumericRecordEntity
 import com.example.blue.data.repository.validateRecordType
 import com.example.blue.data.repository.validateNumericRecord
 import com.example.blue.model.AccountType
+import com.example.blue.data.categoriesForRestore
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -67,8 +70,10 @@ class BackupManager(
             imageStorage.fileFor(image.localPath).isFile
         }
         val moods = diaryDao.getAllMoods()
-        val accounts = accountDao.getAllEntries()
-        val categories = accountDao.getAllCategories()
+        val (accounts, categories, topics) = database.withTransaction {
+            val dao = database.expenseTopicDao()
+            Triple(accountDao.getAllEntries(), accountDao.getAllCategories(), dao.exportTopics() to dao.exportExclusions())
+        }
         val sleeps = sleepRecordDao.getAllRecords()
         val timeDao = database.timeDao()
         val timeProfile = timeDao.getProfile()
@@ -113,6 +118,7 @@ class BackupManager(
                     "time.json",
                     timeJson(profile = timeProfile, events = timeEvents, availableImages = availableTimeImages).toString(),
                 )
+                writeText(zip, "topics.json", topicsJson(topics.first, topics.second).toString())
                 writeText(zip, "accounts.csv", accountsCsv(accounts, categories.associateBy { it.id }))
                 writeText(zip, "records.json", recordsJson(recordTypes, numericRecords).toString())
                 availableImages.forEach { image ->
@@ -156,6 +162,9 @@ class BackupManager(
             ZipFile(backup).use { zip ->
                 val manifest = parseManifest(readText(zip, "manifest.json"))
                 val categories = parseCategories(JSONArray(readText(zip, "categories.json")))
+                val topics = if (manifest.formatVersion >= TOPIC_BACKUP_VERSION) {
+                    parseTopics(JSONArray(readText(zip, "topics.json")))
+                } else emptyList()
                 val accounts = parseAccounts(JSONArray(readText(zip, "accounts.json")))
                 val diaries = parseDiaries(JSONArray(readText(zip, "diaries.json")), zip, diaryStaging)
                 val sleeps = if (manifest.formatVersion >= SLEEP_BACKUP_VERSION) {
@@ -199,6 +208,7 @@ class BackupManager(
                     val timeDao = database.timeDao()
                     val recordDao = database.recordDao()
                     if (mode == RestoreMode.REPLACE) {
+                        database.expenseTopicDao().clear()
                         accountDao.clearAllEntries()
                         accountDao.clearAllCategories()
                         diaryDao.clearAllDiaries()
@@ -207,8 +217,19 @@ class BackupManager(
                         timeDao.clearProfile()
                         recordDao.clearTypes()
                     }
-                    categories.forEach { accountDao.upsertCategory(it) }
+                    categoriesForRestore(
+                        categories, accountDao.getAllCategories(),
+                        legacy = manifest.formatVersion < EXPENSE_CATEGORY_VERSION,
+                    ).forEach { accountDao.upsertCategory(it) }
                     accounts.forEach { accountDao.upsertEntry(it) }
+                    val topicDao = database.expenseTopicDao()
+                    val localTopics = topicDao.exportTopics().associateBy { it.id }
+                    for ((topic, exclusions) in topics) {
+                        if ((localTopics[topic.id]?.updatedAt ?: Long.MIN_VALUE) > topic.updatedAt) continue
+                        topicDao.save(topic)
+                        topicDao.clearExclusions(topic.id)
+                        exclusions.forEach { topicDao.exclude(it) }
+                    }
                     diaries.forEach { item ->
                         if (mode == RestoreMode.MERGE) {
                             obsoleteMergedImagePaths += diaryDao.getImages(item.diary.id)
@@ -677,6 +698,35 @@ class BackupManager(
         put("updatedAt", item.updatedAt)
     }
 
+    private fun topicsJson(topics: List<ExpenseTopic>, exclusions: List<TopicExclusion>): JSONArray {
+        val byTopic = exclusions.groupBy { it.topicId }
+        return JSONArray().apply {
+            topics.forEach { topic ->
+                put(JSONObject().apply {
+                    put("id", topic.id)
+                    put("name", topic.name)
+                    put("startAt", topic.startAt.toString())
+                    put("endAt", topic.endAt.toString())
+                    put("note", topic.note)
+                    put("updatedAt", topic.updatedAt)
+                    put("excluded", JSONArray(byTopic[topic.id].orEmpty().map { it.entryId }))
+                })
+            }
+        }
+    }
+
+    private fun parseTopics(array: JSONArray): List<Pair<ExpenseTopic, List<TopicExclusion>>> =
+        List(array.length()) { index ->
+            val item = array.getJSONObject(index)
+            val topic = ExpenseTopic(
+                item.getString("id"), item.getString("name"),
+                LocalDateTime.parse(item.getString("startAt")), LocalDateTime.parse(item.getString("endAt")),
+                item.getString("note"), item.getLong("updatedAt"),
+            )
+            val excluded = item.getJSONArray("excluded")
+            topic to List(excluded.length()) { TopicExclusion(topic.id, excluded.getString(it)) }
+        }
+
     private fun accountsCsv(
         accounts: List<AccountEntryEntity>,
         categories: Map<String, AccountCategoryEntity>,
@@ -719,7 +769,9 @@ class BackupManager(
     private data class RecordBackupData(val types: List<RecordTypeEntity>, val records: List<NumericRecordEntity>)
 
     private companion object {
-        const val FORMAT_VERSION = 6
+        const val FORMAT_VERSION = 8
+        const val TOPIC_BACKUP_VERSION = 8
+        const val EXPENSE_CATEGORY_VERSION = 7
         const val MIN_SUPPORTED_FORMAT_VERSION = 1
         const val SLEEP_BACKUP_VERSION = 2
         const val TIME_BACKUP_VERSION = 3

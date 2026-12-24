@@ -17,7 +17,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 
 private const val ACCOUNT_BROWSE_KEYWORD_FILTER =
-    "(:keyword = '' OR INSTR(name, :keyword) > 0 OR INSTR(COALESCE(note, ''), :keyword) > 0)"
+    "(:keyword = '' OR INSTR(name, :keyword) > 0 OR INSTR(COALESCE(note, ''), :keyword) > 0 OR amountInCents = :keywordCents)"
 
 @Dao
 interface AccountDao {
@@ -64,6 +64,7 @@ interface AccountDao {
         categoryId: String?,
         type: AccountType?,
         keyword: String,
+        keywordCents: Long?,
     ): Int
 
     @Transaction
@@ -85,6 +86,7 @@ interface AccountDao {
         categoryId: String?,
         type: AccountType?,
         keyword: String,
+        keywordCents: Long?,
         limit: Int,
         offset: Int,
     ): List<AccountEntryWithCategory>
@@ -108,6 +110,7 @@ interface AccountDao {
         categoryId: String?,
         type: AccountType?,
         keyword: String,
+        keywordCents: Long?,
         limit: Int,
         offset: Int,
     ): List<AccountEntryWithCategory>
@@ -131,6 +134,7 @@ interface AccountDao {
         categoryId: String?,
         type: AccountType?,
         keyword: String,
+        keywordCents: Long?,
         limit: Int,
         offset: Int,
     ): List<AccountEntryWithCategory>
@@ -154,6 +158,7 @@ interface AccountDao {
         categoryId: String?,
         type: AccountType?,
         keyword: String,
+        keywordCents: Long?,
         limit: Int,
         offset: Int,
     ): List<AccountEntryWithCategory>
@@ -235,8 +240,9 @@ interface AccountDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCategories(categories: List<AccountCategoryEntity>)
 
-    @Query("UPDATE account_categories SET isActive = :isActive, updatedAt = :updatedAt WHERE id = :id AND isDefault = 0")
-    suspend fun setCustomCategoryActive(
+    @Query("UPDATE account_categories SET isActive = :isActive, updatedAt = :updatedAt WHERE id = :id " +
+        "AND (isDefault = 0 OR id IN ('default-expense-3', 'default-expense-7', 'default-expense-8'))")
+    suspend fun setCategoryActive(
         id: String,
         isActive: Boolean,
         updatedAt: Long,

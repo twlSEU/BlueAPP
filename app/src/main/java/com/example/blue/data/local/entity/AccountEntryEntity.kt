@@ -21,7 +21,7 @@ import java.time.LocalTime
     indices = [
         Index(value = ["categoryId"]),
         Index(value = ["entryDate", "entryTime"]),
-        Index(value = ["type"]),
+        Index(value = ["type", "entryDate", "entryTime", "id"]),
     ],
 )
 data class AccountEntryEntity(
