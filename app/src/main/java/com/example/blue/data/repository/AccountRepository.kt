@@ -92,6 +92,10 @@ interface AccountRepository {
 
     suspend fun saveEntry(entry: AccountEntryEntity)
 
+    suspend fun insertPaymentEntry(entry: AccountEntryEntity): Boolean
+
+    suspend fun similarPayment(cents: Long, time: java.time.LocalDateTime): Boolean
+
     suspend fun deleteEntry(id: String)
 
     suspend fun saveCategory(category: AccountCategoryEntity)

@@ -154,6 +154,18 @@ class OfflineAccountRepository(
         accountDao.upsertEntry(entry)
     }
 
+    override suspend fun insertPaymentEntry(entry: AccountEntryEntity): Boolean {
+        require(entry.amountInCents > 0L && entry.name.isNotBlank())
+        return accountDao.insertPaymentEntry(entry) != -1L
+    }
+
+    override suspend fun similarPayment(cents: Long, time: java.time.LocalDateTime): Boolean {
+        val minute = time.withSecond(0).withNano(0)
+        val start = minute.minusMinutes(5)
+        val end = minute.plusMinutes(5)
+        return accountDao.similarPayment(cents, start.toLocalDate(), end.toLocalDate(), start.toString(), end.toString())
+    }
+
     override suspend fun deleteEntry(id: String) {
         accountDao.deleteEntry(id)
     }

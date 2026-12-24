@@ -107,6 +107,8 @@ import com.example.blue.core.util.AmountUtils
 import com.example.blue.data.retiredExpenseIds
 import com.example.blue.data.local.entity.AccountCategoryEntity
 import com.example.blue.data.local.entity.AccountEntryEntity
+import com.example.blue.feature.payment.PendingPayment
+import com.example.blue.feature.payment.sourceLabel
 import com.example.blue.data.local.entity.AccountEntryWithCategory
 import com.example.blue.data.repository.AccountRepository
 import com.example.blue.data.repository.AccountMonthlyAggregate
@@ -198,6 +200,7 @@ fun AccountingYearScreen(
     onOpenMonth: (Int, Int) -> Unit,
     onBack: () -> Unit,
     showTopBar: Boolean = true,
+    paymentLink: (@Composable () -> Unit)? = null,
 ) {
     val today = remember { LocalDate.now() }
     val currentYear = today.year
@@ -211,6 +214,7 @@ fun AccountingYearScreen(
         year = year,
         currentYear = currentYear,
         displayedMonths = displayedMonths,
+        paymentLink = paymentLink,
         monthlyAggregates = monthlyAggregates,
         onYearChange = { year = it },
         onOpenMonth = onOpenMonth,
@@ -224,6 +228,7 @@ private fun AccountingYearContent(
     year: Int,
     currentYear: Int,
     displayedMonths: List<Int>,
+    paymentLink: (@Composable () -> Unit)? = null,
     monthlyAggregates: List<AccountMonthlyAggregate>,
     onYearChange: (Int) -> Unit,
     onOpenMonth: (Int, Int) -> Unit,
@@ -250,6 +255,7 @@ private fun AccountingYearContent(
                         pillStyle = true,
                     )
                 }
+                if (paymentLink != null) item(key = "payments") { paymentLink() }
                 items(
                     items = displayedMonths,
                     key = { month -> "$year-$month" },
@@ -682,6 +688,8 @@ fun AccountEditorScreen(
     repository: AccountRepository,
     entryId: String?,
     initialDate: LocalDate? = null,
+    payment: PendingPayment? = null,
+    confirmPayment: (suspend (AccountEntryEntity) -> Boolean)? = null,
     onManageCategories: (AccountType) -> Unit,
     onShowMessage: (String, Boolean) -> Unit,
     onSaved: () -> Unit,
@@ -690,14 +698,18 @@ fun AccountEditorScreen(
     var loaded by remember { mutableStateOf<AccountEntryWithCategory?>(null) }
     var initialized by rememberSaveable { mutableStateOf(entryId == null) }
     var typeName by rememberSaveable { mutableStateOf(AccountType.EXPENSE.name) }
-    var amount by rememberSaveable { mutableStateOf("") }
-    var name by rememberSaveable { mutableStateOf("") }
-    var categoryId by rememberSaveable { mutableStateOf("") }
+    var amount by rememberSaveable { mutableStateOf(payment?.let { accountAmountForEditing(it.cents) }.orEmpty()) }
+    var name by rememberSaveable { mutableStateOf(payment?.label().orEmpty()) }
+    var categoryId by rememberSaveable { mutableStateOf(payment?.categoryId.orEmpty()) }
+    var possibleDuplicate by remember { mutableStateOf(false) }
+    LaunchedEffect(payment) {
+        if (payment != null) possibleDuplicate = repository.similarPayment(payment.cents, payment.localTime())
+    }
     var date by rememberSaveable {
         mutableStateOf(defaultAccountEntryDate(initialDate).format(accountDateFormatter))
     }
-    var time by rememberSaveable { mutableStateOf(LocalTime.now().format(accountTimeFormatter)) }
-    var note by rememberSaveable { mutableStateOf("") }
+    var time by rememberSaveable { mutableStateOf((payment?.localTime()?.toLocalTime() ?: LocalTime.now()).format(accountTimeFormatter)) }
+    var note by rememberSaveable { mutableStateOf(payment?.let { sourceLabel(it.source) }.orEmpty()) }
     var saving by remember { mutableStateOf(false) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
@@ -753,23 +765,25 @@ fun AccountEditorScreen(
             else -> scope.launch {
                 saving = true
                 runCatching {
-                    repository.saveEntry(
-                        AccountEntryEntity(
-                            id = entryId ?: UUID.randomUUID().toString(),
-                            entryDate = parsedDate,
-                            entryTime = parsedTime,
-                            type = type,
-                            amountInCents = cents,
-                            name = name.trim(),
-                            categoryId = categoryId,
-                            note = note.trim().ifBlank { null },
-                            createdAt = loaded?.entry?.createdAt ?: System.currentTimeMillis(),
-                            updatedAt = System.currentTimeMillis(),
-                        ),
+                    val entry = AccountEntryEntity(
+                        id = entryId ?: payment?.id ?: UUID.randomUUID().toString(),
+                        entryDate = parsedDate,
+                        entryTime = parsedTime,
+                        type = type,
+                        amountInCents = cents,
+                        name = name.trim(),
+                        categoryId = categoryId,
+                        note = note.trim().ifBlank { null },
+                        createdAt = loaded?.entry?.createdAt ?: System.currentTimeMillis(),
+                        updatedAt = System.currentTimeMillis(),
                     )
-                }.onSuccess {
+                    if (confirmPayment != null) confirmPayment(entry) else {
+                        repository.saveEntry(entry)
+                        true
+                    }
+                }.onSuccess { inserted ->
                     saving = false
-                    onShowMessage("账目已保存", false)
+                    onShowMessage(if (inserted) "账目已保存" else "此提醒已处理或已过期", !inserted)
                     onSaved()
                 }.onFailure { throwable ->
                     saving = false
@@ -798,6 +812,14 @@ fun AccountEditorScreen(
                 AccountTypeSelector(
                     selected = type,
                     onSelected = { typeName = it.name },
+                )
+            }
+            if (payment != null) item(key = "receipt") {
+                Text(
+                    if (possibleDuplicate) "前后 5 分钟内已有同金额支出，请确认是否重复。"
+                    else "根据付款通知预填，时间为通知时间，请核对后保存。",
+                    color = if (possibleDuplicate) MaterialTheme.colorScheme.error else AccountingMuted,
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
             item(key = "main-form") {

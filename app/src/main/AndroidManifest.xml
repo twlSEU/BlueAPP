@@ -7,6 +7,8 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
     <application
         android:name=".LifeRecordApplication"
         android:allowBackup="true"
@@ -17,6 +19,17 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Blue">
+        <service
+            android:name=".feature.payment.PaymentListener"
+            android:enabled="false"
+            android:exported="false"
+            android:label="@string/payment_listener"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <receiver android:name=".feature.payment.IgnorePaymentReceiver" android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">刘小宝</string>
+    <string name="payment_listener">刘小宝 · 付款记账提醒</string>
 </resources>

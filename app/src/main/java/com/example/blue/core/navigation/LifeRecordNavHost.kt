@@ -50,6 +50,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import com.example.blue.core.AppContainer
 import com.example.blue.core.util.SleepDateRules
+import com.example.blue.feature.payment.PaymentEditor
+import com.example.blue.feature.payment.PaymentLink
+import com.example.blue.feature.payment.PaymentScreen
 import com.example.blue.feature.accounting.AccountEditorScreen
 import com.example.blue.feature.accounting.AccountingArchiveAccent
 import com.example.blue.feature.accounting.AccountingArchiveTabStyle
@@ -361,6 +364,21 @@ fun LifeRecordNavHost(
                 )
             }
 
+            composable("payments") {
+                PaymentScreen(
+                    onEdit = { navController.navigateFromClick("payments/edit/$it") },
+                    back = navController::navigateUpFromClick,
+                )
+            }
+            composable("payments/edit/{paymentId}") { entry ->
+                PaymentEditor(
+                    id = entry.arguments?.getString("paymentId") ?: return@composable,
+                    repository = container.accountRepository,
+                    manage = { navController.navigateFromClick("accounting/categories/${it.name}") },
+                    message = showGlobalMessage,
+                    back = navController::navigateUpFromClick,
+                )
+            }
             composable(Routes.AccountingBrowse) {
                 AccountingBrowseScreen(
                     repository = container.accountRepository,
@@ -603,6 +621,7 @@ private fun AccountingHubScreen(container: AppContainer, navController: NavHostC
     ) { page ->
         when (page) {
             0 -> AccountingYearScreen(
+                paymentLink = { PaymentLink { navController.navigateFromClick("payments") } },
                 repository = container.accountRepository,
                 onOpenMonth = { year, month ->
                     navController.navigateFromClick("accounting/month/$year/$month")

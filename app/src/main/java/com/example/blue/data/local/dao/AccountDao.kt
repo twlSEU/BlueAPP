@@ -231,6 +231,17 @@ interface AccountDao {
         includeInactive: Boolean = false,
     ): Flow<List<AccountCategoryEntity>>
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertPaymentEntry(entry: AccountEntryEntity): Long
+
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM account_entries
+        WHERE type = 'EXPENSE' AND amountInCents = :cents
+        AND entryDate BETWEEN :firstDay AND :lastDay
+        AND (entryDate || 'T' || substr(entryTime, 1, 5)) BETWEEN :start AND :end)
+    """)
+    suspend fun similarPayment(cents: Long, firstDay: LocalDate, lastDay: LocalDate, start: String, end: String): Boolean
+
     @Upsert
     suspend fun upsertEntry(entry: AccountEntryEntity)
 
