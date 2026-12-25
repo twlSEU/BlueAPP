@@ -104,6 +104,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.blue.R
 import com.example.blue.core.util.AmountUtils
+import com.example.blue.data.expenseDefaults
 import com.example.blue.data.retiredExpenseIds
 import com.example.blue.data.local.entity.AccountCategoryEntity
 import com.example.blue.data.local.entity.AccountEntryEntity
@@ -133,6 +134,7 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -817,7 +819,7 @@ fun AccountEditorScreen(
             if (payment != null) item(key = "receipt") {
                 Text(
                     if (possibleDuplicate) "前后 5 分钟内已有同金额支出，请确认是否重复。"
-                    else "根据付款通知预填，时间为通知时间，请核对后保存。",
+                    else "根据付款信息预填，时间为通知或页面识别时间，请核对后保存。",
                     color = if (possibleDuplicate) MaterialTheme.colorScheme.error else AccountingMuted,
                     style = MaterialTheme.typography.bodySmall,
                 )
@@ -921,6 +923,7 @@ fun CategoryScreen(
     repository: AccountRepository,
     type: AccountType,
     onBack: () -> Unit,
+    onShowMessage: (String, Boolean) -> Unit,
 ) {
     val categories by remember(repository, type) {
         repository.observeCategories(type, includeInactive = true)
@@ -928,15 +931,63 @@ fun CategoryScreen(
     var newName by rememberSaveable { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
+    var deleteTarget by remember(type) { mutableStateOf<AccountCategoryEntity?>(null) }
+    var deleteBusy by remember(type) { mutableStateOf(false) }
+
+    fun handleDelete(category: AccountCategoryEntity, confirmed: Boolean) {
+        if (deleteBusy || type != AccountType.EXPENSE) return
+        deleteBusy = true
+        scope.launch {
+            try {
+                if (confirmed) {
+                    if (repository.deleteUnusedExpenseCategory(category.id)) {
+                        onShowMessage("已删除支出分类“${category.name}”", false)
+                    } else {
+                        onShowMessage("分类已变化或已有账目，未删除", true)
+                    }
+                } else {
+                    val count = repository.countCategoryUsage(category.id)
+                    if (count > 0) {
+                        onShowMessage("该分类下还有 $count 笔账目，无法删除。请先在「记账 → 浏览」修改分类。", true)
+                    } else {
+                        deleteTarget = category
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                onShowMessage("无法删除分类，请稍后重试", true)
+            } finally {
+                deleteBusy = false
+            }
+        }
+    }
+
+    deleteTarget?.let { target ->
+        DeleteConfirmationDialog(
+            title = "删除支出分类？",
+            message = "“${target.name}”下没有账目，确认删除该分类？",
+            onDismiss = { deleteTarget = null },
+            onConfirm = {
+                deleteTarget = null
+                handleDelete(target, confirmed = true)
+            },
+        )
+    }
+
     fun addCategory() {
-        if (newName.isNotBlank()) {
+        val name = newName.trim()
+        if (name.isNotBlank()) {
+            val defaultId = if (type == AccountType.EXPENSE) {
+                expenseDefaults.entries.firstOrNull { it.value == name }?.key
+            } else null
             scope.launch {
                 repository.saveCategory(
                     AccountCategoryEntity(
-                        id = UUID.randomUUID().toString(),
-                        name = newName.trim(),
+                        id = defaultId ?: UUID.randomUUID().toString(),
+                        name = name,
                         type = type,
-                        isDefault = false,
+                        isDefault = defaultId != null,
                         isActive = true,
                         createdAt = System.currentTimeMillis(),
                         updatedAt = System.currentTimeMillis(),
@@ -996,6 +1047,9 @@ fun CategoryScreen(
                     onActiveChange = { active ->
                         scope.launch { repository.setCategoryActive(category.id, active) }
                     },
+                    onDelete = if (type == AccountType.EXPENSE) {
+                        { handleDelete(category, confirmed = false) }
+                    } else null,
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(180),
                         placementSpec = tween(220),
@@ -1877,6 +1931,12 @@ private fun AccountCategorySelectionCard(
                     )
                 }
             }
+            if (categories.isEmpty()) {
+                TextButton(onClick = onManageCategories) {
+                    Text("暂无可用分类，点击添加或启用", color = AccountingAccent)
+                }
+                return@Column
+            }
             Spacer(Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -2241,6 +2301,7 @@ private fun AccountCategoryCard(
     category: AccountCategoryEntity,
     onActiveChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    onDelete: (() -> Unit)? = null,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -2281,7 +2342,7 @@ private fun AccountCategoryCard(
                     color = AccountingMuted,
                 )
             }
-            if (category.isDefault && category.id !in retiredExpenseIds) {
+            if (category.isDefault && category.id !in retiredExpenseIds && onDelete == null) {
                 Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFF0F4F7)) {
                     Text(
                         "默认",
@@ -2290,7 +2351,7 @@ private fun AccountCategoryCard(
                         color = AccountingMuted,
                     )
                 }
-            } else {
+            } else if (!category.isDefault || category.id in retiredExpenseIds) {
                 Switch(
                     checked = category.isActive,
                     onCheckedChange = onActiveChange,
@@ -2302,6 +2363,11 @@ private fun AccountCategoryCard(
                         uncheckedBorderColor = Color.Transparent,
                     ),
                 )
+            }
+            if (onDelete != null) {
+                TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    Text("删除", color = AccountingExpense)
+                }
             }
         }
     }
@@ -2718,7 +2784,7 @@ private fun CategoryScreenPreview() {
                     }
                 }
                 items(categories, key = { it.id }) { category ->
-                    AccountCategoryCard(category = category, onActiveChange = {})
+                    AccountCategoryCard(category = category, onActiveChange = {}, onDelete = {})
                 }
             }
         }

@@ -54,6 +54,19 @@ class OfflineAccountRepository(
         )
     }
 
+    override suspend fun reclassifyEntries(
+        filter: AccountBrowseFilter,
+        targetId: String,
+        expectedCount: Int,
+        excludedIds: Set<String>,
+    ) {
+        validateFilter(filter)
+        val keyword = filter.keyword.trim()
+        accountDao.reclassifyEntries(
+            filter.copy(keyword = keyword), browseKeywordCents(keyword), targetId, expectedCount, excludedIds,
+        )
+    }
+
     override suspend fun loadEntryPage(
         filter: AccountBrowseFilter,
         sort: AccountBrowseSort,
@@ -175,6 +188,12 @@ class OfflineAccountRepository(
         accountDao.upsertCategory(category)
     }
 
+    override suspend fun countCategoryUsage(categoryId: String): Int =
+        accountDao.countCategoryUsage(categoryId)
+
+    override suspend fun deleteUnusedExpenseCategory(categoryId: String): Boolean =
+        accountDao.deleteUnusedExpenseCategory(categoryId) == 1
+
     override suspend fun setCategoryActive(
         id: String,
         isActive: Boolean,
@@ -188,7 +207,7 @@ class OfflineAccountRepository(
 
     override suspend fun ensureDefaultCategories() {
         val timestamp = System.currentTimeMillis()
-        accountDao.insertCategories(defaultCategories(timestamp))
+        accountDao.seedCategoriesIfEmpty(defaultCategories(timestamp))
     }
 
     private fun validateFilter(filter: AccountBrowseFilter) {

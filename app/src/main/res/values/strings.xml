@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">刘小宝</string>
     <string name="payment_listener">刘小宝 · 付款记账提醒</string>
+    <string name="payment_page_service">刘小宝 · 付款页面识别</string>
+    <string name="payment_page_description">请先在刘小宝的付款记账提醒中开启增强识别。仅读取已选应用的付款结果页，在本机提取付款金额和商户，供你确认记账。不截图、不模拟点击、不上传页面内容。</string>
 </resources>

@@ -1,5 +1,6 @@
 package com.example.blue.feature.accounting
 
+import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,14 +26,19 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -48,6 +55,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -56,7 +64,14 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -119,6 +134,23 @@ fun AccountingBrowseScreen(
     )
     val uiState by browseViewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
+    val context = LocalContext.current
+
+    LaunchedEffect(uiState.changeMessage) {
+        uiState.changeMessage?.let { message ->
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+            browseViewModel.consumeChangeMessage()
+        }
+    }
+    uiState.categoryChange?.takeIf { it.picking }?.let { selection ->
+        ChangeCategoryDialog(
+            selection = selection,
+            targets = selection.targets(uiState.categories),
+            saving = uiState.changingCategory,
+            onConfirm = browseViewModel::changeCategory,
+            onDismiss = { browseViewModel.showCategoryPicker(false) },
+        )
+    }
 
     LaunchedEffect(Unit) {
         browseViewModel.onScreenVisible()
@@ -150,6 +182,10 @@ fun AccountingBrowseScreen(
             onMonthSelected = browseViewModel::selectMonth,
             onTypeSelected = browseViewModel::selectType,
             onCategorySelected = browseViewModel::selectCategory,
+            onSelectAll = browseViewModel::selectAll,
+            onToggleEntry = browseViewModel::toggleEntry,
+            onCancelSelection = browseViewModel::cancelCategoryChange,
+            onChooseCategory = { browseViewModel.showCategoryPicker(true) },
             onSearchChanged = browseViewModel::updateSearchText,
             onSortSelected = browseViewModel::selectSort,
             onRetry = browseViewModel::retry,
@@ -168,6 +204,10 @@ private data class BrowseUiActions(
     val onMonthSelected: (Int?) -> Unit = {},
     val onTypeSelected: (AccountType?) -> Unit = {},
     val onCategorySelected: (String?) -> Unit = {},
+    val onSelectAll: () -> Unit = {},
+    val onToggleEntry: (String) -> Unit = {},
+    val onCancelSelection: () -> Unit = {},
+    val onChooseCategory: () -> Unit = {},
     val onSearchChanged: (String) -> Unit = {},
     val onSortSelected: (AccountBrowseSortField, Boolean) -> Unit = { _, _ -> },
     val onRetry: () -> Unit = {},
@@ -187,6 +227,30 @@ private fun AccountingBrowseContent(
     Scaffold(
         containerColor = BrowseBackground,
         topBar = { if (showTopBar) RefinedTopBar("全局浏览", onBack) },
+        bottomBar = {
+            uiState.categoryChange?.let { selection ->
+                Surface(color = BrowseSurface, shadowElevation = 6.dp) {
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .then(if (showTopBar) Modifier.navigationBarsPadding() else Modifier)
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TextButton(onClick = actions.onCancelSelection) { Text("取消") }
+                        Text(
+                            "已选 ${selection.count} 笔", Modifier.weight(1f),
+                            color = BrowseText, fontWeight = FontWeight.SemiBold,
+                        )
+                        Button(
+                            onClick = actions.onChooseCategory,
+                            enabled = selection.count > 0 && uiState.canSelectAll,
+                            colors = ButtonDefaults.buttonColors(containerColor = BrowseAccent),
+                        ) { Text("修改分类") }
+                    }
+                }
+            }
+        },
         contentWindowInsets = appScaffoldContentWindowInsets(showTopBar),
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
@@ -211,7 +275,7 @@ private fun AccountingBrowseContent(
                 }
 
                 item(key = "browse-count", contentType = "result-header") {
-                    BrowseResultHeader(uiState)
+                    BrowseResultHeader(uiState, actions.onSelectAll)
                 }
 
                 if (uiState.isLoading && uiState.items.isEmpty()) {
@@ -273,9 +337,14 @@ private fun AccountingBrowseContent(
                         key = { it.entry.id },
                         contentType = { "account-entry" },
                     ) { item ->
+                        val selection = uiState.categoryChange
                         BrowseEntryCard(
                             item = item,
-                            onClick = { actions.onOpenEntry(item.entry.id) },
+                            checked = selection?.let { item.entry.id !in it.excludedIds },
+                            onClick = {
+                                if (selection == null) actions.onOpenEntry(item.entry.id)
+                                else actions.onToggleEntry(item.entry.id)
+                            },
                         )
                     }
 
@@ -798,50 +867,100 @@ private fun BrowseEntryCard(
     item: AccountEntryWithCategory,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    checked: Boolean? = null,
 ) {
     val isIncome = item.entry.type == AccountType.INCOME
     val amountColor = if (isIncome) BrowseIncome else BrowseExpense
     val shape = RoundedCornerShape(20.dp)
     Surface(
         onClick = onClick,
-        modifier = modifier.fillMaxWidth().dropShadow(shape, Shadow(radius = 14.dp, color = RefinedShadow, offset = DpOffset(0.dp, 4.dp))),
+        modifier = modifier.fillMaxWidth().semantics {
+            if (checked != null) {
+                role = Role.Checkbox
+                toggleableState = ToggleableState(checked)
+            }
+        }.dropShadow(shape, Shadow(radius = 14.dp, color = RefinedShadow, offset = DpOffset(0.dp, 4.dp))),
         shape = shape, color = BrowseSurface,
+        border = if (checked == true) BorderStroke(1.dp, BrowseAccent.copy(alpha = 0.4f)) else null,
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(14.dp)) {
             val amountWidth = (maxWidth * 0.34f).coerceIn(78.dp, 138.dp)
+            val chevronWidth = if (checked == null) 18.dp else 0.dp
+            val textWidth = maxWidth - 40.dp - 20.dp - chevronWidth - amountWidth
+            // Four CJK characters plus the separator and ISO date need about 11 em.
+            val detailsBelowAmount = textWidth < with(LocalDensity.current) { 11.sp.toDp() * 11 }
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Box(
-                    Modifier.size(40.dp).background(amountColor.copy(alpha = 0.07f), RoundedCornerShape(13.dp)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(painterResource(browseCategoryIconRes(item.category.name)), null, Modifier.size(19.dp), tint = amountColor)
+                if (checked != null) {
+                    Checkbox(
+                        checked = checked, onCheckedChange = null, modifier = Modifier.size(40.dp),
+                        colors = CheckboxDefaults.colors(checkedColor = BrowseAccent),
+                    )
+                } else {
+                    Box(
+                        Modifier.size(40.dp).background(amountColor.copy(alpha = 0.07f), RoundedCornerShape(13.dp)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(browseCategoryIconRes(item.category.name)), null, Modifier.size(19.dp), tint = amountColor)
+                    }
                 }
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                    Text(item.entry.name, fontSize = 15.sp, lineHeight = 21.sp, fontWeight = FontWeight.SemiBold, color = BrowseText, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("${item.category.name} · ${item.entry.entryDate}", fontSize = 11.sp, lineHeight = 16.sp, color = BrowseMuted)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text(
+                                item.entry.name, fontSize = 15.sp, lineHeight = 21.sp,
+                                fontWeight = FontWeight.SemiBold, color = BrowseText,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                            )
+                            if (!detailsBelowAmount) BrowseEntryDetails(item)
+                        }
+                        val amount = (if (isIncome) "+¥" else "−¥") + AmountUtils.formatCents(item.entry.amountInCents)
+                        val longAmount = amount.length > 14
+                        Text(
+                            text = if (longAmount) amount.replace(",", ",\u200B") else amount,
+                            modifier = Modifier.widthIn(max = amountWidth),
+                            fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold,
+                            color = amountColor, textAlign = TextAlign.End,
+                            maxLines = if (longAmount) 2 else 1, softWrap = longAmount,
+                            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 19.sp, stepSize = 0.5.sp),
+                        )
+                    }
+                    if (detailsBelowAmount) BrowseEntryDetails(item)
                 }
-                val amount = (if (isIncome) "+¥" else "−¥") + AmountUtils.formatCents(item.entry.amountInCents)
-                val longAmount = amount.length > 14
-                Text(
-                    text = if (longAmount) amount.replace(",", ",\u200B") else amount,
-                    modifier = Modifier.width(amountWidth),
-                    fontSize = 19.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold,
-                    color = amountColor, textAlign = TextAlign.End,
-                    maxLines = if (longAmount) 2 else 1, softWrap = longAmount,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 19.sp, stepSize = 0.5.sp),
-                )
-                Icon(painterResource(R.drawable.ic_home_chevron_right), null, Modifier.size(width = 8.dp, height = 13.dp), tint = BrowseMuted.copy(alpha = 0.6f))
+                if (checked == null) {
+                    Icon(painterResource(R.drawable.ic_home_chevron_right), null, Modifier.size(width = 8.dp, height = 13.dp), tint = BrowseMuted.copy(alpha = 0.6f))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun BrowseResultHeader(uiState: AccountingBrowseUiState) {
+private fun BrowseEntryDetails(item: AccountEntryWithCategory) {
+    val style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, lineHeight = 16.sp, letterSpacing = 0.sp)
+    Row {
+        Text(
+            item.category.name,
+            modifier = Modifier.weight(1f, fill = false).alignByBaseline(),
+            style = style, color = BrowseMuted, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            " · ${item.entry.entryDate}",
+            modifier = Modifier.alignByBaseline(),
+            style = style, color = BrowseMuted, maxLines = 1, softWrap = false,
+        )
+    }
+}
+
+@Composable
+private fun BrowseResultHeader(uiState: AccountingBrowseUiState, onSelectAll: () -> Unit = {}) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -862,6 +981,15 @@ private fun BrowseResultHeader(uiState: AccountingBrowseUiState) {
             }
             Text(rangeText, style = MaterialTheme.typography.bodySmall, color = BrowseMuted)
         }
+        if (uiState.selectedCategoryId != null && uiState.totalCount > 0) {
+            TextButton(
+                onClick = onSelectAll,
+                enabled = uiState.canSelectAll && uiState.categoryChange?.excludedIds?.isEmpty() != true,
+                colors = ButtonDefaults.textButtonColors(contentColor = BrowseAccent),
+            ) {
+                Text(if (uiState.categoryChange?.excludedIds?.isEmpty() == true) "已全选" else "全选", fontWeight = FontWeight.SemiBold)
+            }
+        }
         if (uiState.isLoading && uiState.items.isNotEmpty()) {
             CircularProgressIndicator(
                 modifier = Modifier.size(20.dp),
@@ -870,6 +998,72 @@ private fun BrowseResultHeader(uiState: AccountingBrowseUiState) {
             )
         }
     }
+}
+
+@Composable
+private fun ChangeCategoryDialog(
+    selection: CategoryChange,
+    targets: List<AccountCategoryEntity>,
+    saving: Boolean,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var targetId by rememberSaveable(selection.source.id) { mutableStateOf<String?>(null) }
+    val target = targets.firstOrNull { it.id == targetId }
+    val filter = selection.filter
+    val period = when {
+        filter.startDate == null -> "全部年份"
+        filter.endDateExclusive == filter.startDate.plusMonths(1) ->
+            "${filter.startDate.year}年${filter.startDate.monthValue}月"
+        else -> "${filter.startDate.year}年"
+    }
+    val kind = if (selection.source.type == AccountType.EXPENSE) "支出" else "收入"
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        containerColor = BrowseSurface,
+        title = { Text("批量修改分类", color = BrowseText, fontWeight = FontWeight.SemiBold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("已选中「${selection.source.name}」的 ${selection.count} 笔${kind}", color = BrowseText)
+                Text(
+                    if (filter.keyword.isEmpty()) period else "$period · 搜索「${filter.keyword}」",
+                    color = BrowseMuted, style = MaterialTheme.typography.bodySmall,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+                HorizontalDivider(color = BrowseBorder)
+                Text(if (targets.isEmpty()) "暂无其他可用分类" else "选择新分类", color = BrowseMuted)
+                LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 280.dp)) {
+                    items(targets, key = AccountCategoryEntity::id) { category ->
+                        val selected = category.id == targetId
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .background(if (selected) BrowseAccentSoft else Color.Transparent, RoundedCornerShape(12.dp))
+                                .selectable(selected, enabled = !saving, role = Role.RadioButton) { targetId = category.id }
+                                .heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            Icon(painterResource(browseCategoryIconRes(category.name)), null,
+                                Modifier.size(18.dp), tint = if (selected) BrowseAccent else BrowseMuted)
+                            Text(category.name, Modifier.weight(1f), color = BrowseText)
+                            RadioButton(selected = selected, onClick = null)
+                        }
+                    }
+                }
+                if (target != null) {
+                    Text("仅将勾选的账目改为「${target.name}」，未勾选的账目保持原分类。", color = BrowseText)
+                }
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !saving) { Text("取消") } },
+        confirmButton = {
+            Button(
+                enabled = target != null && !saving,
+                onClick = { target?.let { onConfirm(it.id) } },
+                colors = ButtonDefaults.buttonColors(containerColor = BrowseAccent),
+            ) { Text(if (saving) "修改中…" else "确认修改 ${selection.count} 笔") }
+        },
+    )
 }
 
 @Composable
@@ -1054,6 +1248,7 @@ private fun AccountingBrowseScreenPreview() {
 }
 
 @Preview(name = "记账浏览 · 记录列表", widthDp = 390, heightDp = 500, showBackground = true)
+@Preview(name = "记账浏览 · 四字分类", widthDp = 320, heightDp = 600, showBackground = true)
 @Preview(name = "记账浏览 · 长金额大字体", widthDp = 320, heightDp = 650, fontScale = 1.5f, showBackground = true)
 @Composable
 private fun AccountingBrowseEntriesPreview() {
@@ -1063,7 +1258,17 @@ private fun AccountingBrowseEntriesPreview() {
             Modifier.fillMaxSize().background(BrowseBackground),
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { BrowseResultHeader(state) }
+            item { BrowseResultHeader(state.copy(selectedCategoryId = state.categories.first().id)) }
+            item {
+                val entry = state.items.first()
+                BrowseEntryCard(
+                    entry.copy(
+                        category = entry.category.copy(name = "学习办公"),
+                        entry = entry.entry.copy(name = "购买教材", entryDate = LocalDate.of(2026, 12, 24)),
+                    ),
+                    onClick = {},
+                )
+            }
             items(state.items, key = { it.entry.id }) { BrowseEntryCard(it, {}) }
             item { BrowseEntryCard(state.items.last().let { it.copy(entry = it.entry.copy(amountInCents = 9_876_543_210_000L, name = "年度项目收入")) }, {}) }
         }

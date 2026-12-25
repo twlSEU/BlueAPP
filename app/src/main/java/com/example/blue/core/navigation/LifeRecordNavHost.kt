@@ -462,7 +462,12 @@ fun LifeRecordNavHost(
                 val type = entry.arguments?.getString("type")
                     ?.let { runCatching { AccountType.valueOf(it) }.getOrNull() }
                     ?: return@composable
-                CategoryScreen(container.accountRepository, type, navController::navigateUpFromClick)
+                CategoryScreen(
+                    repository = container.accountRepository,
+                    type = type,
+                    onBack = navController::navigateUpFromClick,
+                    onShowMessage = showGlobalMessage,
+                )
             }
 
             composable("sleep/editor/{year}/{month}/{day}") { entry ->

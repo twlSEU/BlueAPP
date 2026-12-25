@@ -68,6 +68,13 @@ interface AccountRepository {
 
     suspend fun countEntries(filter: AccountBrowseFilter): Int
 
+    suspend fun reclassifyEntries(
+        filter: AccountBrowseFilter,
+        targetId: String,
+        expectedCount: Int,
+        excludedIds: Set<String> = emptySet(),
+    )
+
     suspend fun loadEntryPage(
         filter: AccountBrowseFilter,
         sort: AccountBrowseSort,
@@ -99,6 +106,10 @@ interface AccountRepository {
     suspend fun deleteEntry(id: String)
 
     suspend fun saveCategory(category: AccountCategoryEntity)
+
+    suspend fun countCategoryUsage(categoryId: String): Int
+
+    suspend fun deleteUnusedExpenseCategory(categoryId: String): Boolean
 
     suspend fun setCategoryActive(
         id: String,

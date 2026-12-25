@@ -45,7 +45,10 @@ private fun Context.accessGranted() = if (Build.VERSION.SDK_INT >= 27) {
 
 private fun Context.openSettings(intent: Intent) {
     runCatching { startActivity(intent) }.onFailure {
-        Toast.makeText(this, "请在系统设置中手动管理通知权限", Toast.LENGTH_LONG).show()
+        val message = if (intent.action == Settings.ACTION_ACCESSIBILITY_SETTINGS) {
+            "请在系统无障碍设置中管理「刘小宝 · 付款页面识别」"
+        } else "请在系统设置中手动管理通知权限"
+        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
     }
 }
 
@@ -66,6 +69,7 @@ private fun pendingPayments(): List<PendingPayment> {
 @Composable
 internal fun PaymentLink(open: () -> Unit) {
     val context = LocalContext.current
+    val pageStatus by PaymentPageService.status.collectAsStateWithLifecycle()
     val count by remember(context) {
         PaymentStore.dao(context).count(System.currentTimeMillis() - retention)
     }.collectAsStateWithLifecycle(0)
@@ -76,7 +80,11 @@ internal fun PaymentLink(open: () -> Unit) {
             val status = when {
                 count > 0 -> "待记账 $count 笔"
                 !context.remindersEnabled() -> "未开启"
-                !context.accessGranted() || !context.canNotify() -> "检查权限"
+                !context.canNotify() -> "检查通知"
+                context.paymentPrefs().getBoolean(ENHANCED, false) && pageStatus != PageServiceStatus.ACTIVE -> "检查无障碍"
+                context.paymentPrefs().getBoolean(NOTIFICATIONS, true) && !context.accessGranted() -> "检查权限"
+                !context.paymentPrefs().getBoolean(NOTIFICATIONS, true) &&
+                    !context.paymentPrefs().getBoolean(ENHANCED, false) -> "已暂停"
                 else -> "已开启"
             }
             Text("$status  ›", color = RefinedBlue)
@@ -96,15 +104,31 @@ internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
     var confirmEnable by rememberSaveable { mutableStateOf(false) }
     var reset by rememberSaveable { mutableStateOf("") }
     val connected by PaymentListener.connected.collectAsStateWithLifecycle()
-    val diagnosis by PaymentListener.diagnostic.collectAsStateWithLifecycle()
+    val diagnostics by PaymentDiagnostics.recent.collectAsStateWithLifecycle()
+    val pageStatus by PaymentPageService.status.collectAsStateWithLifecycle()
+    val prefs = remember(context) { context.paymentPrefs() }
+    var enhanced by remember { mutableStateOf(prefs.getBoolean(ENHANCED, false)) }
+    var listen by remember { mutableStateOf(prefs.getBoolean(NOTIFICATIONS, true)) }
+    var confirmEnhanced by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         notify = context.canNotify()
     }
-    LifecycleResumeEffect(context) {
+    var lastPageStatus by remember { mutableStateOf(prefs.getString(PaymentPageService.LAST_STATUS, null)) }
+    LifecycleResumeEffect(context, pageStatus) {
+        // Binding and disconnection can both happen while the system settings cover this screen.
+        lastPageStatus = prefs.getString(PaymentPageService.LAST_STATUS, null)
         enabled = context.remindersEnabled()
         access = context.accessGranted()
         notify = context.canNotify()
         onPauseOrDispose { }
+    }
+
+    fun pageSettings() {
+        if (PaymentPageService.status.value == PageServiceStatus.DISCONNECTED) {
+            lastPageStatus = null
+            prefs.edit { remove(PaymentPageService.LAST_STATUS) }
+        }
+        context.openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
     fun notificationSettings() {
@@ -132,28 +156,88 @@ internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
                     RefinedCard {
                         Option("开启付款记账提醒", enabled) {
                             if (it) confirmEnable = true else {
+                                prefs.edit {
+                                    putBoolean(ENHANCED, false)
+                                    putBoolean(NOTIFICATIONS, true)
+                                }
+                                enhanced = false
+                                listen = true
+                                PaymentDiagnostics.recent.value = emptyList()
                                 context.setRemindersEnabled(false)
                                 enabled = false
                             }
                         }
-                        Text("只识别微信和支付宝发出的付款通知。没有系统通知或金额被隐藏时，可能无法提醒。确认保存后才计入账本。",
+                        Text("标准模式识别系统付款通知。无通知时，可开启增强识别。所有提醒都需要确认保存后才计入账本。",
                             color = RefinedMuted, style = MaterialTheme.typography.bodySmall)
                         if (enabled) {
-                            ActionRow("通知读取权限", if (access) "已授权" else "去授权") {
-                                context.openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            Option("通知监听识别", listen) {
+                                listen = it
+                                prefs.edit { putBoolean(NOTIFICATIONS, it) }
                             }
+                            if (listen) {
+                                ActionRow("通知读取权限", if (access) "已授权" else "去授权") {
+                                    context.openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                }
+                                ActionRow("通知监听服务", if (connected) "已连接" else if (access) "重新连接" else "未授权") {
+                                    if (access && !connected) NotificationListenerService.requestRebind(context.listenerName())
+                                    else context.openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                }
+                            }
+                            Option("增强识别（无障碍服务）", enhanced) {
+                                if (it) confirmEnhanced = true else {
+                                    enhanced = false
+                                    prefs.edit { putBoolean(ENHANCED, false) }
+                                }
+                            }
+                            if (enhanced) {
+                                val label = if (pageStatus == PageServiceStatus.DISCONNECTED) "去开启" else pageStatus.label
+                                ActionRow("付款页面识别", label, ::pageSettings)
+                                Text("在系统无障碍设置中开启「刘小宝 · 付款页面识别」。页面受保护、没有明确金额或停留时间过短时可能漏记。",
+                                    color = RefinedMuted, style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (!enhanced && !listen) Text("两个识别通道均已关闭。", color = RefinedCoral)
                             ActionRow("发送通知与声音", if (notify) "已允许" else "去开启", ::notificationSettings)
-                            ActionRow("监听服务", if (connected) "已连接" else if (access) "重新连接" else "未授权") {
-                                if (access && !connected) NotificationListenerService.requestRebind(context.listenerName())
-                                else context.openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                            }
-                            Text(diagnosis, color = RefinedMuted, style = MaterialTheme.typography.bodySmall)
                             OutlinedButton(onClick = {
                                 if (notify) {
                                     if (!context.showPayment()) notify = false
                                 } else notificationSettings()
                             }, modifier = Modifier.fillMaxWidth()) { Text("发送测试提醒") }
                         }
+                    }
+                }
+                if (enabled) item("diagnostics") {
+                    RefinedCard(title = "识别诊断", subtitle = "本次运行最近 6 条，仅显示时间、来源和结果") {
+                        if (enhanced) {
+                            val detail = when {
+                                pageStatus != PageServiceStatus.DISCONNECTED -> pageStatus.label
+                                lastPageStatus == null -> "尚未收到系统连接"
+                                else -> "当前未连接，上次记录为 $lastPageStatus"
+                            }
+                            Text("无障碍服务 · $detail", style = MaterialTheme.typography.bodySmall,
+                                color = if (pageStatus == PageServiceStatus.ACTIVE) RefinedMuted else RefinedCoral)
+                        }
+                        if (diagnostics.isEmpty()) {
+                            Text("暂无付款识别记录。测试提醒只检查通知发送，无法验证付款识别。",
+                                style = MaterialTheme.typography.bodySmall, color = RefinedMuted)
+                        }
+                        diagnostics.forEach { line ->
+                            Text(line, style = MaterialTheme.typography.bodySmall, color = RefinedInk)
+                        }
+                    }
+                }
+                item("preferences") {
+                    RefinedCard(title = "识别与隐私") {
+                        Preference(WECHAT, "微信支付")
+                        Preference(ALIPAY, "支付宝")
+                        Preference(TAOBAO, "淘宝付款", default = false)
+                        Preference(PACKETS, "微信发出的红包（需开启微信支付）", default = false)
+                        Preference("smart", "智能分类并记住商户分类")
+                        Preference("details", "通知显示金额和商户")
+                        Preference("private", "锁屏隐藏付款提醒")
+                        MinimumAmount()
+                        Text("默认静默提醒。声音与振动由系统通知设置管理。不识别转账、退款、收到的红包和还款。",
+                            style = MaterialTheme.typography.bodySmall, color = RefinedMuted)
+                        TextButton(onClick = { reset = "清除商户分类记忆" }) { Text("清除商户分类记忆") }
                     }
                 }
                 item("inbox") {
@@ -182,22 +266,23 @@ internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
                         }
                     }
                 }
-                item("preferences") {
-                    RefinedCard(title = "识别与隐私") {
-                        Preference(WECHAT, "微信支付")
-                        Preference(ALIPAY, "支付宝")
-                        Preference("smart", "智能分类并记住商户分类")
-                        Preference("details", "通知显示金额和商户")
-                        Preference("private", "锁屏隐藏付款提醒")
-                        MinimumAmount()
-                        Text("默认静默提醒。声音与振动由系统通知设置管理。排除转账、退款、红包和还款等通知。",
-                            style = MaterialTheme.typography.bodySmall, color = RefinedMuted)
-                        TextButton(onClick = { reset = "清除商户分类记忆" }) { Text("清除商户分类记忆") }
-                    }
-                }
             }
         }
     }
+    if (confirmEnhanced) AlertDialog(
+        onDismissRequest = { confirmEnhanced = false },
+        title = { Text("允许识别付款结果页？") },
+        text = {
+            Text("无障碍权限允许应用读取屏幕内容。刘小宝仅在你选中的微信、支付宝或淘宝出现疑似付款窗口时，短时读取可见文字，提取金额、商户及识别时间，生成本机待记账提醒。\n\n不读取密码输入框，不截图、不自动点击，不保存页面原文或上传数据。可随时在此关闭。")
+        },
+        confirmButton = { TextButton(onClick = {
+            confirmEnhanced = false
+            prefs.edit { putBoolean(ENHANCED, true) }
+            enhanced = true
+            if (PaymentPageService.status.value == PageServiceStatus.DISCONNECTED) pageSettings()
+        }) { Text(if (pageStatus == PageServiceStatus.DISCONNECTED) "同意并去设置" else "同意并开启") } },
+        dismissButton = { TextButton(onClick = { confirmEnhanced = false }) { Text("取消") } },
+    )
     if (confirmEnable) AlertDialog(
         onDismissRequest = { confirmEnable = false },
         title = { Text("开启付款记账提醒？") },
@@ -248,10 +333,10 @@ private fun Option(title: String, value: Boolean, change: (Boolean) -> Unit) {
 }
 
 @Composable
-private fun Preference(key: String, title: String) {
+private fun Preference(key: String, title: String, default: Boolean = true) {
     val context = LocalContext.current
     val prefs = context.paymentPrefs()
-    var value by remember(key) { mutableStateOf(prefs.getBoolean(key, true)) }
+    var value by remember(key) { mutableStateOf(prefs.getBoolean(key, default)) }
     Option(title, value) {
         value = it
         prefs.edit { putBoolean(key, it) }

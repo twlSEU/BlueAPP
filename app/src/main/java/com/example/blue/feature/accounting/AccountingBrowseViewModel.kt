@@ -18,6 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -26,6 +27,24 @@ internal enum class BrowseLoadDirection {
     PREVIOUS,
     NEXT,
     REFRESH,
+}
+
+internal data class CategoryChange(
+    val source: AccountCategoryEntity,
+    val filter: AccountBrowseFilter,
+    val totalCount: Int,
+    val excludedIds: Set<String> = emptySet(),
+    val picking: Boolean = false,
+) {
+    val count: Int get() = totalCount - excludedIds.size
+
+    fun toggle(id: String): CategoryChange = copy(
+        excludedIds = if (id in excludedIds) excludedIds - id else excludedIds + id,
+    )
+
+    fun targets(categories: List<AccountCategoryEntity>) = categories.filter {
+        it.type == source.type && it.id != source.id && it.isActive
+    }
 }
 
 internal data class AccountingBrowseUiState(
@@ -45,7 +64,36 @@ internal data class AccountingBrowseUiState(
     val isLoading: Boolean = false,
     val loadDirection: BrowseLoadDirection? = null,
     val errorMessage: String? = null,
+    val categoryChange: CategoryChange? = null,
+    val changingCategory: Boolean = false,
+    val changeMessage: String? = null,
 ) {
+    val canSelectAll: Boolean
+        get() = selectedCategoryId != null && initialized && totalCount > 0 && !isLoading &&
+            errorMessage == null && searchText.trim() == appliedKeyword && !changingCategory
+
+    fun selectAllMatching(): CategoryChange? {
+        if (!canSelectAll) return null
+        val source = categories.firstOrNull { it.id == selectedCategoryId } ?: return null
+        return CategoryChange(source, repositoryFilter(), totalCount)
+    }
+
+    fun repositoryFilter(): AccountBrowseFilter {
+        val range = selectedYear?.let { year ->
+            selectedMonth?.let { month ->
+                val yearMonth = YearMonth.of(year, month)
+                yearMonth.atDay(1) to yearMonth.plusMonths(1).atDay(1)
+            } ?: (LocalDate.of(year, 1, 1) to LocalDate.of(year + 1, 1, 1))
+        }
+        return AccountBrowseFilter(
+            startDate = range?.first,
+            endDateExclusive = range?.second,
+            categoryId = selectedCategoryId,
+            type = selectedType,
+            keyword = appliedKeyword,
+        )
+    }
+
     val canLoadPrevious: Boolean
         get() = initialized && windowStartOffset > 0
 
@@ -67,13 +115,79 @@ internal class AccountingBrowseViewModel(
 
     init {
         viewModelScope.launch {
-            runCatching { repository.getAllCategories() }
-                .onSuccess { categories -> _uiState.update { it.copy(categories = categories) } }
+            combine(
+                repository.observeCategories(AccountType.EXPENSE, includeInactive = true),
+                repository.observeCategories(AccountType.INCOME, includeInactive = true),
+            ) { expenses, income -> expenses + income }.collect { categories ->
+                val selectedId = _uiState.value.selectedCategoryId
+                val removed = selectedId != null && categories.none { it.id == selectedId }
+                _uiState.update {
+                    it.copy(categories = categories, selectedCategoryId = if (removed) null else selectedId)
+                }
+                if (removed) reload()
+            }
         }
         reload()
     }
 
+    fun selectAll() {
+        _uiState.update { it.copy(categoryChange = it.selectAllMatching()) }
+    }
+
+    fun toggleEntry(id: String) {
+        _uiState.update { state ->
+            val selection = state.categoryChange ?: return@update state
+            if (selection.picking || state.changingCategory || state.items.none { it.entry.id == id }) state
+            else state.copy(categoryChange = selection.toggle(id))
+        }
+    }
+
+    fun showCategoryPicker(show: Boolean) {
+        _uiState.update { state ->
+            val selection = state.categoryChange ?: return@update state
+            if (state.changingCategory || (show && (selection.count <= 0 || !state.canSelectAll))) state
+            else state.copy(categoryChange = selection.copy(picking = show))
+        }
+    }
+
+    fun cancelCategoryChange() {
+        _uiState.update { if (it.changingCategory) it else it.copy(categoryChange = null) }
+    }
+
+    fun consumeChangeMessage() {
+        _uiState.update { it.copy(changeMessage = null) }
+    }
+
+    fun changeCategory(targetId: String) {
+        val snapshot = _uiState.value
+        val selection = snapshot.categoryChange ?: return
+        if (snapshot.changingCategory || !selection.picking || selection.count <= 0) return
+        val target = selection.targets(snapshot.categories).firstOrNull { it.id == targetId }
+        if (target == null || selection.filter != snapshot.repositoryFilter() ||
+            selection.totalCount != snapshot.totalCount || snapshot.searchText.trim() != snapshot.appliedKeyword
+        ) {
+            _uiState.update { it.copy(categoryChange = null, changeMessage = "筛选结果已变化，请重新全选") }
+            return
+        }
+        _uiState.update { it.copy(changingCategory = true) }
+        viewModelScope.launch {
+            val message = try {
+                repository.reclassifyEntries(selection.filter, target.id, selection.count, selection.excludedIds)
+                "已将 ${selection.count} 笔账目改为「${target.name}」"
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: IllegalStateException) {
+                "账目数量或分类已变化，请重新全选"
+            } catch (_: Exception) {
+                "批量修改失败，账目未更改，请重试"
+            }
+            _uiState.update { it.copy(categoryChange = null, changingCategory = false, changeMessage = message) }
+            reload()
+        }
+    }
+
     fun onScreenVisible() {
+        if (_uiState.value.changingCategory) return
         if (hasBeenVisible) {
             refreshWindow()
         } else {
@@ -133,7 +247,7 @@ internal class AccountingBrowseViewModel(
     }
 
     fun updateSearchText(value: String) {
-        _uiState.update { it.copy(searchText = value) }
+        _uiState.update { it.copy(searchText = value, categoryChange = null) }
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MILLIS)
@@ -149,7 +263,7 @@ internal class AccountingBrowseViewModel(
         val current = _uiState.value
         if (current.sortField == field && current.ascending == ascending) return
         _uiState.update { it.copy(sortField = field, ascending = ascending) }
-        reload()
+        reload(keepSelection = true)
     }
 
     fun loadNext() {
@@ -162,7 +276,7 @@ internal class AccountingBrowseViewModel(
             limit = PAGE_SIZE,
         ) { current, page ->
             if (page.isEmpty()) {
-                current.copy(totalCount = minOf(current.totalCount, offset))
+                current.copy(totalCount = minOf(current.totalCount, offset), categoryChange = null)
             } else {
                 val combined = (current.items + page).distinctBy { it.entry.id }
                 val dropCount = (combined.size - MAX_WINDOW_SIZE).coerceAtLeast(0)
@@ -205,7 +319,7 @@ internal class AccountingBrowseViewModel(
         }
     }
 
-    private fun reload() {
+    private fun reload(keepSelection: Boolean = false) {
         queryRevision += 1L
         val revision = queryRevision
         loadJob?.cancel()
@@ -214,6 +328,7 @@ internal class AccountingBrowseViewModel(
             it.copy(
                 items = emptyList(),
                 windowStartOffset = 0,
+                categoryChange = if (keepSelection) it.categoryChange else null,
                 totalCount = 0,
                 initialized = false,
                 isLoading = true,
@@ -236,6 +351,7 @@ internal class AccountingBrowseViewModel(
                     it.copy(
                         items = page,
                         totalCount = total,
+                        categoryChange = it.categoryChange?.takeIf { selection -> selection.totalCount == total },
                         initialized = true,
                         isLoading = false,
                         loadDirection = null,
@@ -295,6 +411,7 @@ internal class AccountingBrowseViewModel(
                         items = page,
                         windowStartOffset = if (page.isEmpty()) 0 else offset,
                         totalCount = total,
+                        categoryChange = it.categoryChange?.takeIf { selection -> selection.totalCount == total },
                         initialized = true,
                         isLoading = false,
                         loadDirection = null,
@@ -354,22 +471,6 @@ internal class AccountingBrowseViewModel(
                 }
             }
         }
-    }
-
-    private fun AccountingBrowseUiState.repositoryFilter(): AccountBrowseFilter {
-        val range = selectedYear?.let { year ->
-            selectedMonth?.let { month ->
-                val yearMonth = YearMonth.of(year, month)
-                yearMonth.atDay(1) to yearMonth.plusMonths(1).atDay(1)
-            } ?: (LocalDate.of(year, 1, 1) to LocalDate.of(year + 1, 1, 1))
-        }
-        return AccountBrowseFilter(
-            startDate = range?.first,
-            endDateExclusive = range?.second,
-            categoryId = selectedCategoryId,
-            type = selectedType,
-            keyword = appliedKeyword,
-        )
     }
 
     private fun AccountingBrowseUiState.repositorySort(): AccountBrowseSort = AccountBrowseSort(

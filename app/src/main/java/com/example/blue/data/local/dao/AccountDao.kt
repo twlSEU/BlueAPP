@@ -10,6 +10,7 @@ import com.example.blue.data.local.entity.AccountCategoryEntity
 import com.example.blue.data.local.entity.AccountEntryEntity
 import com.example.blue.data.local.entity.AccountEntryWithCategory
 import com.example.blue.model.AccountType
+import com.example.blue.data.repository.AccountBrowseFilter
 import com.example.blue.data.repository.AccountCategoryAggregate
 import com.example.blue.data.repository.AccountMonthlyAggregate
 import com.example.blue.data.repository.AccountPeriodSummary
@@ -18,6 +19,14 @@ import kotlinx.coroutines.flow.Flow
 
 private const val ACCOUNT_BROWSE_KEYWORD_FILTER =
     "(:keyword = '' OR INSTR(name, :keyword) > 0 OR INSTR(COALESCE(note, ''), :keyword) > 0 OR amountInCents = :keywordCents)"
+
+private const val ACCOUNT_BROWSE_FILTER = """
+    (:startDate IS NULL OR entryDate >= :startDate)
+    AND (:endDateExclusive IS NULL OR entryDate < :endDateExclusive)
+    AND (:categoryId IS NULL OR categoryId = :categoryId)
+    AND (:type IS NULL OR type = :type)
+    AND $ACCOUNT_BROWSE_KEYWORD_FILTER
+"""
 
 @Dao
 interface AccountDao {
@@ -51,11 +60,7 @@ interface AccountDao {
     @Query(
         """
         SELECT COUNT(*) FROM account_entries
-        WHERE (:startDate IS NULL OR entryDate >= :startDate)
-          AND (:endDateExclusive IS NULL OR entryDate < :endDateExclusive)
-          AND (:categoryId IS NULL OR categoryId = :categoryId)
-          AND (:type IS NULL OR type = :type)
-          AND $ACCOUNT_BROWSE_KEYWORD_FILTER
+        WHERE $ACCOUNT_BROWSE_FILTER
         """,
     )
     suspend fun countEntries(
@@ -67,15 +72,90 @@ interface AccountDao {
         keywordCents: Long?,
     ): Int
 
+    @Query(
+        """
+        SELECT id FROM account_entries WHERE $ACCOUNT_BROWSE_FILTER
+          AND categoryId = :categoryId AND (:afterId IS NULL OR id > :afterId)
+        ORDER BY id LIMIT 500
+        """,
+    )
+    suspend fun matchingIdPage(
+        startDate: LocalDate?,
+        endDateExclusive: LocalDate?,
+        categoryId: String,
+        type: AccountType?,
+        keyword: String,
+        keywordCents: Long?,
+        afterId: String?,
+    ): List<String>
+
+    @Query(
+        """
+        UPDATE account_entries SET categoryId = :targetId, updatedAt = :updatedAt
+        WHERE $ACCOUNT_BROWSE_FILTER
+          AND categoryId = :categoryId AND categoryId != :targetId
+          AND (:allMatching OR id IN (:selectedIds))
+          AND type = (SELECT type FROM account_categories WHERE id = :categoryId)
+          AND type = (SELECT type FROM account_categories WHERE id = :targetId AND isActive = 1)
+        """,
+    )
+    suspend fun updateMatchingCategory(
+        startDate: LocalDate?,
+        endDateExclusive: LocalDate?,
+        categoryId: String,
+        type: AccountType?,
+        keyword: String,
+        keywordCents: Long?,
+        targetId: String,
+        updatedAt: Long,
+        allMatching: Boolean,
+        selectedIds: List<String>,
+    ): Int
+
+    @Transaction
+    suspend fun reclassifyEntries(
+        filter: AccountBrowseFilter,
+        keywordCents: Long?,
+        targetId: String,
+        expectedCount: Int,
+        excludedIds: Set<String>,
+    ) {
+        val sourceId = requireNotNull(filter.categoryId)
+        require(expectedCount > 0 && sourceId != targetId)
+        val now = System.currentTimeMillis()
+        suspend fun applySelection(ids: List<String>) = updateMatchingCategory(
+            filter.startDate, filter.endDateExclusive, sourceId, filter.type, filter.keyword,
+            keywordCents, targetId, now, excludedIds.isEmpty(), ids,
+        )
+        var changed = 0
+        var skipped = 0
+        if (excludedIds.isEmpty()) {
+            changed = applySelection(emptyList())
+        } else {
+            // Page by the immutable ID, not OFFSET: changed rows leave the source category.
+            // Only bind a bounded page even if the user unchecked thousands of entries.
+            var after: String? = null
+            while (true) {
+                val page = matchingIdPage(
+                    filter.startDate, filter.endDateExclusive, sourceId, filter.type, filter.keyword,
+                    keywordCents, after,
+                )
+                if (page.isEmpty()) break
+                val selected = page.filterNot { it in excludedIds }
+                skipped += page.size - selected.size
+                if (selected.isNotEmpty()) changed += applySelection(selected)
+                after = page.last()
+            }
+        }
+        // A missing exclusion or a changed result count must roll back every page.
+        check(changed == expectedCount && skipped == excludedIds.size) { "账目数量或分类已变化，请重新全选" }
+    }
+
     @Transaction
     @Query(
         """
         SELECT * FROM account_entries
-        WHERE (:startDate IS NULL OR entryDate >= :startDate)
-          AND (:endDateExclusive IS NULL OR entryDate < :endDateExclusive)
-          AND (:categoryId IS NULL OR categoryId = :categoryId)
-          AND (:type IS NULL OR type = :type)
-          AND $ACCOUNT_BROWSE_KEYWORD_FILTER
+        WHERE $ACCOUNT_BROWSE_FILTER
         ORDER BY entryDate, entryTime, id
         LIMIT :limit OFFSET :offset
         """,
@@ -95,11 +175,7 @@ interface AccountDao {
     @Query(
         """
         SELECT * FROM account_entries
-        WHERE (:startDate IS NULL OR entryDate >= :startDate)
-          AND (:endDateExclusive IS NULL OR entryDate < :endDateExclusive)
-          AND (:categoryId IS NULL OR categoryId = :categoryId)
-          AND (:type IS NULL OR type = :type)
-          AND $ACCOUNT_BROWSE_KEYWORD_FILTER
+        WHERE $ACCOUNT_BROWSE_FILTER
         ORDER BY entryDate DESC, entryTime DESC, id DESC
         LIMIT :limit OFFSET :offset
         """,
@@ -119,11 +195,7 @@ interface AccountDao {
     @Query(
         """
         SELECT * FROM account_entries
-        WHERE (:startDate IS NULL OR entryDate >= :startDate)
-          AND (:endDateExclusive IS NULL OR entryDate < :endDateExclusive)
-          AND (:categoryId IS NULL OR categoryId = :categoryId)
-          AND (:type IS NULL OR type = :type)
-          AND $ACCOUNT_BROWSE_KEYWORD_FILTER
+        WHERE $ACCOUNT_BROWSE_FILTER
         ORDER BY amountInCents, entryDate, entryTime, id
         LIMIT :limit OFFSET :offset
         """,
@@ -143,11 +215,7 @@ interface AccountDao {
     @Query(
         """
         SELECT * FROM account_entries
-        WHERE (:startDate IS NULL OR entryDate >= :startDate)
-          AND (:endDateExclusive IS NULL OR entryDate < :endDateExclusive)
-          AND (:categoryId IS NULL OR categoryId = :categoryId)
-          AND (:type IS NULL OR type = :type)
-          AND $ACCOUNT_BROWSE_KEYWORD_FILTER
+        WHERE $ACCOUNT_BROWSE_FILTER
         ORDER BY amountInCents DESC, entryDate DESC, entryTime DESC, id DESC
         LIMIT :limit OFFSET :offset
         """,
@@ -258,6 +326,24 @@ interface AccountDao {
         isActive: Boolean,
         updatedAt: Long,
     ): Int
+
+    @Query("SELECT EXISTS(SELECT 1 FROM account_categories)")
+    suspend fun hasCategories(): Boolean
+
+    @Transaction
+    suspend fun seedCategoriesIfEmpty(categories: List<AccountCategoryEntity>) {
+        // Missing expense defaults can be intentional deletions, including the last expense.
+        if (!hasCategories()) insertCategories(categories)
+    }
+
+    @Query(
+        """
+        DELETE FROM account_categories
+        WHERE id = :categoryId AND type = 'EXPENSE'
+          AND NOT EXISTS (SELECT 1 FROM account_entries WHERE categoryId = :categoryId)
+        """,
+    )
+    suspend fun deleteUnusedExpenseCategory(categoryId: String): Int
 
     @Query("SELECT COUNT(*) FROM account_entries WHERE categoryId = :categoryId")
     suspend fun countCategoryUsage(categoryId: String): Int
