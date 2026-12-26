@@ -1,10 +1,6 @@
 package com.example.blue.feature.diary
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.tween
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -13,6 +9,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -34,6 +31,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
@@ -48,8 +46,10 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,8 +58,8 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -68,6 +68,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -81,10 +83,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -106,7 +108,6 @@ import com.example.blue.data.repository.DiaryBrowseFilter
 import com.example.blue.data.repository.DiaryBrowseOrder
 import com.example.blue.data.repository.DiaryRepository
 import com.example.blue.feature.common.AppBackButton
-import com.example.blue.feature.common.FeatureHubTabStyle
 import com.example.blue.feature.common.appScaffoldContentWindowInsets
 import java.time.LocalDate
 import java.time.YearMonth
@@ -122,28 +123,18 @@ import kotlinx.coroutines.launch
 
 private const val DIARY_BROWSE_PAGE_SIZE = 20
 private const val DIARY_BROWSE_MAX_ITEMS = 80
-private enum class DiaryBrowseContent { LOADING, EMPTY, ERROR, LIST }
 private val browseDateFormatter = DateTimeFormatter.ofPattern("yyyy年M月d日")
 private val browseTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 private val BrowseBackground = Color(0xFFF5F8FD)
 private val BrowseSurface = Color(0xFFFCFDFF)
-private val BrowseTitle = Color(0xFF172338)
-private val BrowseBody = Color(0xFF54657E)
-private val BrowseMuted = Color(0xFF7F90AB)
-internal val DiaryBrowseAccent = Color(0xFF2F86F6)
-private val BrowseBlue = DiaryBrowseAccent
+private val BrowseTitle = DiaryInk
+private val BrowseBody = Color(0xFF374A65)
+private val BrowseMuted = DiaryMuted
+private val BrowseBlue = DiaryBlue
 private val BrowseBlueSoft = Color(0xFFEAF4FF)
 private val BrowseControl = Color(0xFFF0F5FB)
 private val BrowseBorder = Color(0xFFE7EEF8)
 private val BrowseCardShape = RoundedCornerShape(24.dp)
-internal val DiaryBrowseTabStyle = FeatureHubTabStyle(
-    backgroundColor = BrowseBackground,
-    selectedColor = BrowseTitle,
-    unselectedColor = BrowseMuted,
-    fontSize = 16.sp,
-    indicatorWidth = 36.dp,
-    showDivider = false,
-)
 
 data class DiaryBrowseUiState(
     val items: List<DiaryWithImages> = emptyList(),
@@ -227,11 +218,28 @@ class DiaryBrowseViewModel(
         }
         _uiState.update {
             it.copy(
-                filter = filter,
+                filter = filter.copy(keyword = it.filter.keyword, mood = it.filter.mood),
                 selectedYear = year,
                 selectedMonth = month,
                 selectedDay = day,
             )
+        }
+        refresh()
+    }
+
+    fun updateSearch(keyword: String) {
+        _uiState.update { it.copy(filter = it.filter.copy(keyword = keyword)) }
+        refresh()
+    }
+
+    fun updateMood(mood: Int?) {
+        _uiState.update { it.copy(filter = it.filter.copy(mood = mood)) }
+        refresh()
+    }
+
+    fun clearFilters() {
+        _uiState.update {
+            it.copy(filter = DiaryBrowseFilter(), selectedYear = null, selectedMonth = null, selectedDay = null)
         }
         refresh()
     }
@@ -434,15 +442,23 @@ fun DiaryBrowseScreen(
     onOpenDiary: (String) -> Unit,
     onBack: () -> Unit,
     showTopBar: Boolean = true,
+    searchOpen: Boolean = false,
+    onCloseSearch: () -> Unit = {},
 ) {
     val factory = remember(repository) { DiaryBrowseViewModel.factory(repository) }
     val browseViewModel: DiaryBrowseViewModel = viewModel(factory = factory)
     val state by browseViewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var preview by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
-    val queryKey = "${state.filter.startDate}|${state.filter.endDateExclusive}|${state.order}"
-    var retainedQueryKey by rememberSaveable { mutableStateOf(queryKey) }
+    var timeline by rememberSaveable { mutableStateOf(true) }
+    val queryKey = state.filter to state.order
+    var retainedQueryKey by remember { mutableStateOf(queryKey) }
 
+    fun closeSearch() {
+        if (state.filter.keyword.isNotEmpty()) browseViewModel.updateSearch("")
+        onCloseSearch()
+    }
+    BackHandler(enabled = searchOpen) { closeSearch() }
     LaunchedEffect(Unit) { browseViewModel.onScreenVisible() }
     LaunchedEffect(queryKey) {
         if (retainedQueryKey != queryKey) {
@@ -461,7 +477,7 @@ fun DiaryBrowseScreen(
     }
 
     Scaffold(
-        containerColor = BrowseBackground,
+        containerColor = if (showTopBar) BrowseBackground else Color.Transparent,
         topBar = {
             if (showTopBar) {
                 CenterAlignedTopAppBar(
@@ -476,97 +492,68 @@ fun DiaryBrowseScreen(
         },
         contentWindowInsets = appScaffoldContentWindowInsets(showTopBar),
     ) { padding ->
-        val content = when {
-            state.isRefreshing -> DiaryBrowseContent.LOADING
-            state.isEmpty && state.selectedYear == null -> DiaryBrowseContent.EMPTY
-            state.items.isEmpty() && state.errorMessage != null -> DiaryBrowseContent.ERROR
-            else -> DiaryBrowseContent.LIST
-        }
-        AnimatedContent(
-            targetState = content,
-            modifier = Modifier.fillMaxSize(),
-            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(160)) },
-            label = "Diary browse state",
-        ) { displayedContent ->
-            when (displayedContent) {
-                DiaryBrowseContent.LOADING -> DiaryBrowseLoading(Modifier.padding(padding))
-                DiaryBrowseContent.EMPTY -> DiaryBrowseEmpty(
-                    modifier = Modifier.padding(padding),
-                    filterLabel = state.filterLabel,
-                    onClearFilter = { browseViewModel.applyDateFilter(null, null, null) },
+        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
+            if (searchOpen) {
+                val focus = remember { FocusRequester() }
+                LaunchedEffect(Unit) { focus.requestFocus() }
+                OutlinedTextField(
+                    value = state.filter.keyword,
+                    onValueChange = browseViewModel::updateSearch,
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                    placeholder = { Text("搜索日记正文", color = DiaryMuted) },
+                    leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp), DiaryMuted) },
+                    trailingIcon = {
+                        IconButton(::closeSearch) {
+                            Icon(painterResource(R.drawable.ic_close), "关闭搜索", Modifier.size(18.dp), DiaryMuted)
+                        }
+                    },
+                    singleLine = true, shape = CircleShape,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
+                        focusedTextColor = DiaryInk, unfocusedTextColor = DiaryInk,
+                        focusedBorderColor = DiaryTint, unfocusedBorderColor = DiaryRule,
+                    ),
                 )
-                DiaryBrowseContent.ERROR -> DiaryBrowseError(
-                    modifier = Modifier.padding(padding),
-                    message = state.errorMessage.orEmpty(),
-                    onRetry = browseViewModel::retry,
-                )
-                DiaryBrowseContent.LIST -> LazyColumn(
-                state = listState,
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(start = 14.dp, top = 6.dp, end = 14.dp, bottom = 30.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item(key = "browse-controls", contentType = "browse-controls") {
-                    DiaryBrowseControls(
-                        state = state,
-                        onDateChange = browseViewModel::applyDateFilter,
-                        onOrderChange = browseViewModel::setOrder,
-                    )
+            }
+            DiaryBrowseControls(state, browseViewModel::applyDateFilter, browseViewModel::setOrder, browseViewModel::updateMood)
+            when {
+                state.isRefreshing -> DiaryBrowseLoading()
+                state.items.isEmpty() && state.errorMessage != null ->
+                    DiaryBrowseError(message = state.errorMessage.orEmpty(), onRetry = browseViewModel::retry)
+                state.isEmpty -> Column(Modifier.fillMaxWidth().padding(top = 70.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    val filtered = state.filter != DiaryBrowseFilter()
+                    Text(if (filtered) "没有找到符合条件的日记" else "还没有日记", fontSize = 16.sp, color = DiaryMuted)
+                    if (filtered) TextButton(browseViewModel::clearFilters) { Text("清空筛选", color = DiaryBlue) }
                 }
-                if (state.isEmpty) {
-                    item(key = "filtered-empty", contentType = "browse-status") {
-                        DiaryBrowseFilteredEmpty(
-                            filterLabel = state.filterLabel,
-                            onClearFilter = { browseViewModel.applyDateFilter(null, null, null) },
-                            modifier = Modifier.animateItem(
-                                fadeInSpec = tween(180),
-                                placementSpec = tween(220),
-                                fadeOutSpec = tween(180),
-                            ),
-                        )
+                else -> LazyColumn(state = listState, modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 24.dp)) {
+                    if (state.isLoadingPrevious) item { DiaryInlineLoading("正在载入日记…") }
+                    if (state.failedAction == DiaryBrowseLoadAction.PREVIOUS || state.failedAction == DiaryBrowseLoadAction.REFRESH) {
+                        item { DiaryInlineError(state.errorMessage.orEmpty(), browseViewModel::retry) }
                     }
-                }
-                if (state.isLoadingPrevious) {
-                    item(key = "loading-previous", contentType = "browse-status") {
-                        DiaryInlineLoading("正在载入较近的日记…")
+                    itemsIndexed(state.items, key = { _, diary -> diary.diary.id }) { index, diary ->
+                        val month = YearMonth.from(diary.diary.diaryDate)
+                        if (index == 0 || YearMonth.from(state.items[index - 1].diary.diaryDate) != month) {
+                            DiaryBrowseMonth(month, timeline) { timeline = it }
+                        }
+                        val onOpen = { onOpenDiary(diary.diary.id) }
+                        val onPreview: (List<String>, Int) -> Unit = { paths, photo -> preview = paths to photo }
+                        if (timeline) {
+                            DiaryTimelineEntry(diary, imageStorage, onOpen, onPreview) {
+                                val date = diary.diary.diaryDate
+                                browseViewModel.applyDateFilter(date.year, date.monthValue, date.dayOfMonth)
+                            }
+                        } else {
+                            DiaryBrowseCard(diary, imageStorage, onOpen, onPreview, Modifier.padding(vertical = 6.dp))
+                        }
                     }
-                }
-                if (state.errorMessage != null && state.failedAction == DiaryBrowseLoadAction.PREVIOUS) {
-                    item(key = "error-previous", contentType = "browse-status") {
-                        DiaryInlineError(state.errorMessage.orEmpty(), browseViewModel::retry)
-                    }
-                }
-                items(
-                    items = state.items,
-                    key = { it.diary.id },
-                    contentType = { "diary-card" },
-                ) { diary ->
-                    DiaryBrowseCard(
-                        diary = diary,
-                        imageStorage = imageStorage,
-                        onOpenDiary = { onOpenDiary(diary.diary.id) },
-                        onPreview = { paths, index -> preview = paths to index },
-                    )
-                }
-                when {
-                    state.isLoadingNext -> item(key = "loading-next", contentType = "browse-status") {
-                        DiaryInlineLoading("正在载入更多日记…")
-                    }
-                    state.errorMessage != null -> item(key = "error-next", contentType = "browse-status") {
-                        DiaryInlineError(state.errorMessage.orEmpty(), browseViewModel::retry)
-                    }
-                    !state.canLoadNext && !state.isEmpty -> item(key = "no-more", contentType = "browse-status") {
-                        Text(
-                            "已经浏览到这里了",
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 14.dp),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = BrowseMuted,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        )
+                    if (state.isLoadingNext) item { DiaryInlineLoading("正在载入更多日记…") }
+                    if (state.failedAction == DiaryBrowseLoadAction.NEXT) {
+                        item { DiaryInlineError(state.errorMessage.orEmpty(), browseViewModel::retry) }
                     }
                 }
             }
-        }
         }
     }
 
@@ -585,6 +572,7 @@ internal fun DiaryBrowseControls(
     state: DiaryBrowseUiState,
     onDateChange: (Int?, Int?, Int?) -> Unit,
     onOrderChange: (DiaryBrowseOrder) -> Unit,
+    onMood: (Int?) -> Unit = {},
 ) {
     val currentYear = remember { LocalDate.now().year }
     val yearOptions = remember(currentYear) { (currentYear downTo 1970).map(Int::toString) }
@@ -595,99 +583,73 @@ internal fun DiaryBrowseControls(
         } ?: 31
     }
     val dayOptions = remember(daysInMonth) { (1..daysInMonth).map(Int::toString) }
-    Surface(
-        modifier = Modifier.fillMaxWidth().dropShadow(
-            shape = BrowseCardShape,
-            shadow = Shadow(radius = 18.dp, color = Color(0xFF7497C5).copy(alpha = 0.09f), offset = DpOffset(0.dp, 6.dp)),
-        ),
-        shape = BrowseCardShape,
-        color = BrowseSurface,
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.85f)),
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Surface(
-                    modifier = Modifier.size(46.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xFFF6FAFF),
-                    border = BorderStroke(1.dp, Color.White),
-                    shadowElevation = 2.dp,
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_calendar),
-                            contentDescription = null,
-                            modifier = Modifier.size(23.dp),
-                            tint = BrowseBlue,
-                        )
+    var dateOpen by rememberSaveable { mutableStateOf(false) }
+    var moodOpen by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f, fill = false).clip(CircleShape).background(Color.White.copy(.88f))
+                .clickable { dateOpen = !dateOpen }.heightIn(min = 38.dp).padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_calendar), null, Modifier.size(18.dp), DiaryBlue)
+                Text(state.filterLabel, Modifier.weight(1f, fill = false).padding(horizontal = 5.dp),
+                    fontSize = 14.sp, color = DiaryInk, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Icon(painterResource(R.drawable.ic_arrow_down), "按日期筛选", Modifier.size(16.dp), DiaryMuted)
+            }
+            Box {
+                Row(Modifier.clip(CircleShape).background(Color.White.copy(.88f)).clickable { moodOpen = true }
+                    .heightIn(min = 38.dp).padding(horizontal = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.filter.mood?.let(::diaryMoodLabel) ?: "心情",
+                        fontSize = 14.sp, color = if (state.filter.mood == null) DiaryInk else DiaryBlue)
+                    Icon(painterResource(R.drawable.ic_arrow_down), "按心情筛选", Modifier.size(16.dp), DiaryMuted)
+                }
+                DropdownMenu(moodOpen, { moodOpen = false }, modifier = Modifier.heightIn(max = 370.dp)) {
+                    DropdownMenuItem(
+                        text = { Text("全部心情") },
+                        leadingIcon = { Icon(painterResource(R.drawable.ic_mood_smile), null, Modifier.size(20.dp), DiaryBlue) },
+                        onClick = { onMood(null); moodOpen = false },
+                    )
+                    moodOptions.forEach { mood ->
+                        DropdownMenuItem(text = { DiaryMoodChip(mood, small = true) },
+                            trailingIcon = { if (state.filter.mood == mood.value) BrowseSelectedDot() },
+                            onClick = { onMood(mood.value); moodOpen = false })
                     }
                 }
-                BrowseDateDropdown(
-                    label = "年",
-                    value = state.selectedYear?.toString() ?: "全部",
-                    options = yearOptions,
-                    enabled = true,
-                    lazyOptions = true,
-                    onSelect = { value -> onDateChange(value?.toInt(), null, null) },
-                )
-                BrowseDateDropdown(
-                    label = "月",
-                    value = state.selectedMonth?.toString() ?: "全部",
-                    options = monthOptions,
-                    enabled = state.selectedYear != null,
-                    onSelect = { value -> onDateChange(state.selectedYear, value?.toInt(), null) },
-                )
-                BrowseDateDropdown(
-                    label = "日",
-                    value = state.selectedDay?.toString() ?: "全部",
-                    options = dayOptions,
-                    enabled = state.selectedMonth != null,
-                    onSelect = { value -> onDateChange(state.selectedYear, state.selectedMonth, value?.toInt()) },
-                )
             }
-            HorizontalDivider(color = BrowseBorder.copy(alpha = 0.72f))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BrowseOrderOption(
-                    modifier = Modifier.weight(1f),
-                    label = "最新在前",
-                    selected = state.order == DiaryBrowseOrder.DESCENDING,
-                    onClick = { onOrderChange(DiaryBrowseOrder.DESCENDING) },
-                )
-                BrowseOrderOption(
-                    modifier = Modifier.weight(1f),
-                    label = "最早在前",
-                    selected = state.order == DiaryBrowseOrder.ASCENDING,
-                    onClick = { onOrderChange(DiaryBrowseOrder.ASCENDING) },
-                )
-                Surface(
-                    modifier = Modifier.widthIn(max = 88.dp),
-                    shape = CircleShape,
-                    color = BrowseControl,
-                ) {
-                    Text(
-                        "共 ${state.totalCount} 篇",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-                        autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
-                        lineHeight = 18.sp,
-                        letterSpacing = 0.sp,
-                        maxLines = 1,
-                        softWrap = false,
-                        fontWeight = FontWeight.Medium,
-                        color = BrowseMuted,
-                    )
-                }
-            }
+        }
+        val newest = state.order == DiaryBrowseOrder.DESCENDING
+        Row(Modifier.heightIn(min = 38.dp).clickable {
+            onOrderChange(if (newest) DiaryBrowseOrder.ASCENDING else DiaryBrowseOrder.DESCENDING)
+        }, verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_browse_sort), "切换排序", Modifier.size(17.dp), DiaryMuted)
+            Text(if (newest) "最新在前" else "最早在前", Modifier.padding(start = 4.dp), color = DiaryMuted, fontSize = 13.sp)
+        }
+    }
+    if (dateOpen) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            BrowseDateDropdown(
+                label = "年",
+                value = state.selectedYear?.toString() ?: "全部",
+                options = yearOptions,
+                enabled = true,
+                lazyOptions = true,
+                onSelect = { value -> onDateChange(value?.toInt(), null, null) },
+            )
+            BrowseDateDropdown(
+                label = "月",
+                value = state.selectedMonth?.toString() ?: "全部",
+                options = monthOptions,
+                enabled = state.selectedYear != null,
+                onSelect = { value -> onDateChange(state.selectedYear, value?.toInt(), null) },
+            )
+            BrowseDateDropdown(
+                label = "日",
+                value = state.selectedDay?.toString() ?: "全部",
+                options = dayOptions,
+                enabled = state.selectedMonth != null,
+                onSelect = { value -> onDateChange(state.selectedYear, state.selectedMonth, value?.toInt()) },
+            )
         }
     }
 }
@@ -841,54 +803,147 @@ private fun BrowseSelectedDot() {
     )
 }
 
+
 @Composable
-private fun BrowseOrderOption(
-    modifier: Modifier = Modifier,
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.heightIn(min = 38.dp),
-        shape = CircleShape,
-        color = if (selected) Color(0xFFE2F1FF) else Color(0xFFF7FAFF),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (selected) BrowseBlue.copy(alpha = 0.72f) else Color.Transparent,
-        ),
+internal fun DiaryBrowseMonth(month: YearMonth, timeline: Boolean, onTimeline: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("${month.year}年${month.monthValue}月", color = DiaryInk, fontWeight = FontWeight.Bold, fontSize = 19.sp)
+        DiaryFadingLine()
+        listOf(false, true).forEach { mode ->
+            val active = timeline == mode
+            val shape = RoundedCornerShape(12.dp)
+            Icon(
+                painterResource(if (mode) R.drawable.ic_diary_timeline else R.drawable.ic_diary_cards),
+                if (mode) "时间线视图" else "卡片视图",
+                Modifier.padding(start = 6.dp).size(36.dp).clip(shape)
+                    .background(if (active) Color(0xFFD8ECFF) else Color(0xFFEBF1F9))
+                    .selectable(active) { onTimeline(mode) }.padding(8.dp),
+                tint = if (active) DiaryBlue else DiaryMuted,
+            )
+        }
+    }
+}
+
+private fun DiaryWithImages.browseMoods(): List<MoodOption> {
+    val selected = selectedMoodIds
+    return moodOptions.filter { it.value in selected }
+}
+
+@Composable
+private fun DiaryBrowseMoods(moods: List<MoodOption>, modifier: Modifier) {
+    FlowRow(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier.size(14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Surface(
-                    modifier = Modifier.size(14.dp),
-                    shape = CircleShape,
-                    color = if (selected) BrowseBlue else Color.Transparent,
-                    border = if (selected) null else BorderStroke(1.2.dp, BrowseMuted.copy(alpha = 0.55f)),
-                ) {}
-                if (selected) {
-                    Box(Modifier.size(5.dp).background(Color.White, CircleShape))
+        moods.forEach { DiaryMoodChip(it, small = true) }
+    }
+}
+
+@Composable
+internal fun DiaryTimelineEntry(
+    diary: DiaryWithImages,
+    imageStorage: DiaryImageStorage,
+    onOpen: () -> Unit,
+    onPreview: (List<String>, Int) -> Unit,
+    onSameDate: () -> Unit,
+) {
+    val entry = diary.diary
+    val moods = diary.browseMoods()
+    var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
+    var overflow by remember(entry.content) { mutableStateOf(false) }
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().diaryTimeline(51.dp, 33.dp).padding(top = 15.dp)) {
+        Column(Modifier.width(69.dp).padding(start = 3.dp).clickable(onClick = onSameDate)) {
+            Text(entry.diaryDate.dayOfMonth.toString().padStart(2, '0'),
+                fontSize = 26.sp, lineHeight = 32.sp, color = DiaryInk, fontWeight = FontWeight.Bold)
+            Text("周" + entry.diaryDate.chineseWeekday().last(), color = DiaryMuted, fontSize = 13.sp)
+        }
+        Column(Modifier.weight(1f)) {
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // Reserve space for the time and menu. Keep the whole group together when it wraps.
+                val inline = moods.size <= 2 && maxWidth >= (48 + (54 + 69 * moods.size) * LocalDensity.current.fontScale).dp
+                Column {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(entry.diaryTime.format(browseTimeFormatter), fontSize = 14.sp, color = DiaryMuted,
+                            maxLines = 1, modifier = Modifier.padding(end = 8.dp))
+                        if (inline) DiaryBrowseMoods(moods, Modifier.weight(1f)) else Spacer(Modifier.weight(1f))
+                        Box {
+                            IconButton({ menu = true }, Modifier.size(36.dp)) {
+                                Icon(painterResource(R.drawable.ic_diary_more), "更多操作", Modifier.size(21.dp), DiaryMuted)
+                            }
+                            DropdownMenu(menu, { menu = false }) {
+                                DropdownMenuItem(text = { Text("编辑日记") }, onClick = { menu = false; onOpen() })
+                                DropdownMenuItem(text = { Text("只看当天") }, onClick = { menu = false; onSameDate() })
+                            }
+                        }
+                    }
+                    if (!inline && moods.isNotEmpty()) DiaryBrowseMoods(moods, Modifier.fillMaxWidth().padding(vertical = 4.dp))
                 }
             }
-            Spacer(Modifier.width(6.dp))
-            Text(
-                label,
-                modifier = Modifier.weight(1f, fill = false),
-                autoSize = TextAutoSize.StepBased(minFontSize = 9.sp, maxFontSize = 13.sp, stepSize = 0.5.sp),
-                lineHeight = 20.sp,
-                letterSpacing = 0.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) BrowseBlue else BrowseTitle,
-                maxLines = 1,
-                softWrap = false,
-            )
+            if (entry.content.isNotBlank()) {
+                Text(entry.content, Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 7.dp),
+                    fontSize = 15.sp, lineHeight = 24.sp, color = BrowseBody,
+                    maxLines = if (expanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow })
+            }
+            if (diary.images.isNotEmpty()) {
+                DiaryPhotos(diary, imageStorage, onPreview, Modifier.padding(vertical = 8.dp))
+            }
+            Row(Modifier.fillMaxWidth().padding(bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${entry.content.countDiaryCharacters()} 字", Modifier.weight(1f), fontSize = 12.sp, color = DiaryMuted)
+                if (overflow || expanded) {
+                    Text(if (expanded) "收起" else "展开", Modifier.clickable { expanded = !expanded }
+                        .padding(horizontal = 12.dp, vertical = 9.dp), color = DiaryMuted, fontSize = 13.sp)
+                }
+                Row(Modifier.clickable(onClick = onOpen).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(painterResource(R.drawable.ic_home_edit), null, Modifier.size(16.dp), DiaryBlue)
+                    Text("  编辑", color = DiaryBlue, fontSize = 13.sp)
+                }
+            }
+            HorizontalDivider(color = DiaryRule)
+        }
+    }
+}
+
+@Composable
+private fun DiaryPhotos(
+    diary: DiaryWithImages,
+    imageStorage: DiaryImageStorage,
+    onPreview: (List<String>, Int) -> Unit,
+    modifier: Modifier,
+) {
+    val sortedImages = remember(diary.images) { diary.images.sortedBy { it.sortOrder } }
+    val paths = remember(sortedImages) { sortedImages.map { it.localPath } }
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        val density = LocalDensity.current
+        val gap = 5.dp
+        val gapPx = with(density) { gap.roundToPx() }
+        val photoSpacePx = (constraints.maxWidth - 2 * gapPx).coerceAtLeast(3)
+        val photoWidthPx = photoSpacePx / 3
+        val remainderPx = photoSpacePx % 3
+        LazyRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            itemsIndexed(
+                items = sortedImages,
+                key = { _, image -> image.id },
+                contentType = { _, _ -> "diary-thumbnail" },
+            ) { index, image ->
+                // Distribute rounding pixels so three complete photos fill the viewport.
+                val widthPx = photoWidthPx + if (index % 3 < remainderPx) 1 else 0
+                DiaryThumbnail(
+                    localPath = image.localPath,
+                    imageStorage = imageStorage,
+                    size = with(density) { widthPx.toDp() },
+                    photoNumber = index + 1,
+                    contentDescription = "${diary.diary.diaryDate} 的第 ${index + 1} 张日记照片",
+                    onClick = { onPreview(paths, index) },
+                )
+            }
         }
     }
 }
@@ -904,7 +959,7 @@ internal fun DiaryBrowseCard(
     val entry = diary.diary
     val dateLabel = remember(entry.diaryDate) { entry.diaryDate.format(browseDateFormatter) }
     val timeLabel = remember(entry.diaryDate, entry.diaryTime) {
-        "${entry.diaryTime.format(browseTimeFormatter)} · ${entry.diaryDate.chineseWeekdayForDiary()}"
+        "${entry.diaryTime.format(browseTimeFormatter)} · ${entry.diaryDate.chineseWeekday()}"
     }
     val characterCount = remember(entry.content) { entry.content.countDiaryCharacters() }
     Card(
@@ -921,55 +976,14 @@ internal fun DiaryBrowseCard(
             modifier = Modifier.fillMaxWidth().padding(vertical = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            BoxWithConstraints(
+            Column(
                 modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenDiary).padding(horizontal = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                val moodWidth = maxWidth * 0.38f
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            dateLabel,
-                            autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 26.sp, stepSize = 0.5.sp),
-                            lineHeight = 34.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = (-0.5).sp,
-                            color = BrowseTitle,
-                            maxLines = 1,
-                            softWrap = false,
-                        )
-                        Text(
-                            timeLabel,
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                            letterSpacing = 0.sp,
-                            color = BrowseMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    val selectedMoods = diary.selectedMoodIds
-                    if (selectedMoods.isNotEmpty()) {
-                        Surface(
-                            modifier = Modifier.widthIn(max = moodWidth),
-                            shape = CircleShape,
-                            color = BrowseBlueSoft,
-                        ) {
-                            Text(
-                                diaryMoodLabels(selectedMoods),
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 13.sp, stepSize = 0.5.sp),
-                                lineHeight = 18.sp,
-                                letterSpacing = 0.sp,
-                                color = BrowseBlue,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+                Text(dateLabel, fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, color = BrowseTitle)
+                Text(timeLabel, fontSize = 13.sp, lineHeight = 20.sp, color = BrowseMuted)
+                val moods = diary.browseMoods()
+                if (moods.isNotEmpty()) DiaryBrowseMoods(moods, Modifier.fillMaxWidth().padding(top = 5.dp))
             }
             HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = BrowseBorder)
             Text(
@@ -981,39 +995,7 @@ internal fun DiaryBrowseCard(
                 color = BrowseBody,
             )
             if (diary.images.isNotEmpty()) {
-                val sortedImages = remember(diary.images) { diary.images.sortedBy { it.sortOrder } }
-                val paths = remember(sortedImages) { sortedImages.map { it.localPath } }
-                BoxWithConstraints(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                ) {
-                    val density = LocalDensity.current
-                    val gap = 8.dp
-                    val gapPx = with(density) { gap.roundToPx() }
-                    val photoSpacePx = (constraints.maxWidth - 2 * gapPx).coerceAtLeast(3)
-                    val photoWidthPx = photoSpacePx / 3
-                    val remainderPx = photoSpacePx % 3
-                    LazyRow(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(gap),
-                    ) {
-                        itemsIndexed(
-                            items = sortedImages,
-                            key = { _, image -> image.id },
-                            contentType = { _, _ -> "diary-thumbnail" },
-                        ) { index, image ->
-                            // Distribute rounding pixels so three complete photos fill the viewport.
-                            val widthPx = photoWidthPx + if (index % 3 < remainderPx) 1 else 0
-                            DiaryThumbnail(
-                                localPath = image.localPath,
-                                imageStorage = imageStorage,
-                                size = with(density) { widthPx.toDp() },
-                                photoNumber = index + 1,
-                                contentDescription = "${entry.diaryDate} 的第 ${index + 1} 张日记照片",
-                                onClick = { onPreview(paths, index) },
-                            )
-                        }
-                    }
-                }
+                DiaryPhotos(diary, imageStorage, onPreview, Modifier.padding(horizontal = 20.dp))
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -1151,57 +1133,6 @@ private fun DiaryBrowseLoading(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun DiaryBrowseEmpty(
-    modifier: Modifier = Modifier,
-    filterLabel: String,
-    onClearFilter: () -> Unit,
-) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(
-            modifier = Modifier.padding(32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("这里还没有日记", style = MaterialTheme.typography.titleLarge, color = BrowseTitle)
-            Text("$filterLabel 暂无记录", color = BrowseMuted)
-            if (filterLabel != "全部日期") OutlinedButton(onClick = onClearFilter) { Text("查看全部日期") }
-        }
-    }
-}
-
-@Composable
-private fun DiaryBrowseFilteredEmpty(
-    filterLabel: String,
-    onClearFilter: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier = modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(9.dp),
-    ) {
-        Text(
-            "这个日期还没有日记",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = BrowseTitle,
-        )
-        Text(
-            "$filterLabel 暂无记录，可以换个日期看看",
-            style = MaterialTheme.typography.bodyMedium,
-            color = BrowseMuted,
-        )
-        OutlinedButton(
-            onClick = onClearFilter,
-            shape = CircleShape,
-            border = BorderStroke(1.dp, BrowseBorder),
-        ) {
-            Text("查看全部日期", color = BrowseBlue)
-        }
-    }
-}
-
-@Composable
 private fun DiaryBrowseError(modifier: Modifier = Modifier, message: String, onRetry: () -> Unit) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1244,15 +1175,6 @@ private fun DiaryInlineError(message: String, onRetry: () -> Unit) {
 
 private fun String.countDiaryCharacters(): Int = count { !it.isWhitespace() }
 
-private fun LocalDate.chineseWeekdayForDiary(): String = when (dayOfWeek.value) {
-    1 -> "星期一"
-    2 -> "星期二"
-    3 -> "星期三"
-    4 -> "星期四"
-    5 -> "星期五"
-    6 -> "星期六"
-    else -> "星期日"
-}
 
 @Preview(name = "日记浏览 · 设计稿", showBackground = true, showSystemUi = true, widthDp = 390, heightDp = 844, locale = "zh-rCN")
 @Preview(name = "日记浏览 · 手机", showBackground = true, showSystemUi = true, widthDp = 360, heightDp = 800, fontScale = 1.15f, locale = "zh-rCN")

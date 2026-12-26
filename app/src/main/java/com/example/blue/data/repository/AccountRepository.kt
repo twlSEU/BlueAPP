@@ -82,6 +82,8 @@ interface AccountRepository {
         offset: Int,
     ): List<AccountEntryWithCategory>
 
+    fun observePeriodSummary(startDate: LocalDate?, endDateExclusive: LocalDate?): Flow<AccountPeriodSummary>
+
     fun observeYearSummary(year: Int): Flow<AccountPeriodSummary>
 
     fun observeMonthSummary(yearMonth: YearMonth): Flow<AccountPeriodSummary>

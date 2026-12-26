@@ -69,7 +69,8 @@ private fun pendingPayments(): List<PendingPayment> {
 @Composable
 internal fun PaymentLink(open: () -> Unit) {
     val context = LocalContext.current
-    val pageStatus by PaymentPageService.status.collectAsStateWithLifecycle()
+    val enhanced = context.paymentPrefs().getBoolean(ENHANCED, false)
+    val pageCheck = rememberPageServiceCheck(enhanced)
     val count by remember(context) {
         PaymentStore.dao(context).count(System.currentTimeMillis() - retention)
     }.collectAsStateWithLifecycle(0)
@@ -81,10 +82,10 @@ internal fun PaymentLink(open: () -> Unit) {
                 count > 0 -> "待记账 $count 笔"
                 !context.remindersEnabled() -> "未开启"
                 !context.canNotify() -> "检查通知"
-                context.paymentPrefs().getBoolean(ENHANCED, false) && pageStatus != PageServiceStatus.ACTIVE -> "检查无障碍"
+                enhanced && !pageCheck.connected -> "检查无障碍"
                 context.paymentPrefs().getBoolean(NOTIFICATIONS, true) && !context.accessGranted() -> "检查权限"
                 !context.paymentPrefs().getBoolean(NOTIFICATIONS, true) &&
-                    !context.paymentPrefs().getBoolean(ENHANCED, false) -> "已暂停"
+                    !enhanced -> "已暂停"
                 else -> "已开启"
             }
             Text("$status  ›", color = RefinedBlue)
@@ -105,16 +106,16 @@ internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
     var reset by rememberSaveable { mutableStateOf("") }
     val connected by PaymentListener.connected.collectAsStateWithLifecycle()
     val diagnostics by PaymentDiagnostics.recent.collectAsStateWithLifecycle()
-    val pageStatus by PaymentPageService.status.collectAsStateWithLifecycle()
     val prefs = remember(context) { context.paymentPrefs() }
     var enhanced by remember { mutableStateOf(prefs.getBoolean(ENHANCED, false)) }
+    val pageCheck = rememberPageServiceCheck(enhanced)
     var listen by remember { mutableStateOf(prefs.getBoolean(NOTIFICATIONS, true)) }
     var confirmEnhanced by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         notify = context.canNotify()
     }
     var lastPageStatus by remember { mutableStateOf(prefs.getString(PaymentPageService.LAST_STATUS, null)) }
-    LifecycleResumeEffect(context, pageStatus) {
+    LifecycleResumeEffect(context, pageCheck) {
         // Binding and disconnection can both happen while the system settings cover this screen.
         lastPageStatus = prefs.getString(PaymentPageService.LAST_STATUS, null)
         enabled = context.remindersEnabled()
@@ -190,9 +191,13 @@ internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
                                 }
                             }
                             if (enhanced) {
-                                val label = if (pageStatus == PageServiceStatus.DISCONNECTED) "去开启" else pageStatus.label
-                                ActionRow("付款页面识别", label, ::pageSettings)
-                                Text("在系统无障碍设置中开启「刘小宝 · 付款页面识别」。页面受保护、没有明确金额或停留时间过短时可能漏记。",
+                                ActionRow("付款页面识别", pageCheck.label, ::pageSettings)
+                                val hint = when {
+                                    pageCheck.connected -> "页面受保护、没有明确金额或停留时间过短时可能漏记。"
+                                    pageCheck.selected == true -> "系统已记录开启，但尚未确认服务可用。请在系统设置中检查「刘小宝 · 付款页面识别」。"
+                                    else -> "请在系统无障碍设置中开启「刘小宝 · 付款页面识别」的主开关。"
+                                }
+                                Text(hint,
                                     color = RefinedMuted, style = MaterialTheme.typography.bodySmall)
                             }
                             if (!enhanced && !listen) Text("两个识别通道均已关闭。", color = RefinedCoral)
@@ -208,13 +213,14 @@ internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
                 if (enabled) item("diagnostics") {
                     RefinedCard(title = "识别诊断", subtitle = "本次运行最近 6 条，仅显示时间、来源和结果") {
                         if (enhanced) {
-                            val detail = when {
-                                pageStatus != PageServiceStatus.DISCONNECTED -> pageStatus.label
-                                lastPageStatus == null -> "尚未收到系统连接"
-                                else -> "当前未连接，上次记录为 $lastPageStatus"
+                            Text("无障碍服务 · ${pageCheck.label}", style = MaterialTheme.typography.bodySmall,
+                                color = if (pageCheck.connected) RefinedMuted else RefinedCoral)
+                            if (!pageCheck.connected) {
+                                Text(pageCheck.detail, style = MaterialTheme.typography.bodySmall, color = RefinedMuted)
+                                lastPageStatus?.let {
+                                    Text("历史记录 · $it", style = MaterialTheme.typography.bodySmall, color = RefinedMuted)
+                                }
                             }
-                            Text("无障碍服务 · $detail", style = MaterialTheme.typography.bodySmall,
-                                color = if (pageStatus == PageServiceStatus.ACTIVE) RefinedMuted else RefinedCoral)
                         }
                         if (diagnostics.isEmpty()) {
                             Text("暂无付款识别记录。测试提醒只检查通知发送，无法验证付款识别。",
@@ -279,8 +285,8 @@ internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
             confirmEnhanced = false
             prefs.edit { putBoolean(ENHANCED, true) }
             enhanced = true
-            if (PaymentPageService.status.value == PageServiceStatus.DISCONNECTED) pageSettings()
-        }) { Text(if (pageStatus == PageServiceStatus.DISCONNECTED) "同意并去设置" else "同意并开启") } },
+            if (!context.checkPageService().connected) pageSettings()
+        }) { Text("同意并开启") } },
         dismissButton = { TextButton(onClick = { confirmEnhanced = false }) { Text("取消") } },
     )
     if (confirmEnable) AlertDialog(

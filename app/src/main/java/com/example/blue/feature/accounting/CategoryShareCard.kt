@@ -55,13 +55,19 @@ internal data class CategorySlice(val label: String, val amount: Long, val start
         }
 }
 
-internal fun categorySlices(categories: List<AccountCategoryAggregate>): List<CategorySlice> {
+internal fun categorySlices(
+    categories: List<AccountCategoryAggregate>,
+    limit: Int = MAX_VISIBLE_CATEGORIES,
+    showRemainderCount: Boolean = true,
+): List<CategorySlice> {
+    require(limit >= 2)
     val sorted = categories.filter { it.totalInCents > 0L }.sortedByDescending { it.totalInCents }
     val total = sorted.sumOf { it.totalInCents }
-    val visible = if (sorted.size > MAX_VISIBLE_CATEGORIES) MAX_VISIBLE_CATEGORIES - 1 else sorted.size
+    val visible = if (sorted.size > limit) limit - 1 else sorted.size
     val amounts = sorted.take(visible).map { it.categoryName to it.totalInCents }.toMutableList()
     if (visible < sorted.size) {
-        amounts += "其余${sorted.size - visible}类" to sorted.drop(visible).sumOf { it.totalInCents }
+        val label = if (showRemainderCount) "其余${sorted.size - visible}类" else "其余"
+        amounts += label to sorted.drop(visible).sumOf { it.totalInCents }
     }
     var start = 0.0
     return amounts.map { (name, amount) ->

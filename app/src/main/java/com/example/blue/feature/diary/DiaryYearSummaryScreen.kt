@@ -2,15 +2,9 @@ package com.example.blue.feature.diary
 
 import android.graphics.Paint
 import android.icu.text.BreakIterator
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -20,8 +14,8 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -29,15 +23,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,14 +44,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
@@ -67,21 +68,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.blue.R
+import com.example.blue.data.local.DiaryImageStorage
 import com.example.blue.data.local.DiaryStopWordPreferences
 import com.example.blue.data.repository.DiaryMonthAggregate
 import com.example.blue.data.repository.DiaryMonthlyMoodAggregate
 import com.example.blue.data.repository.DiaryMoodAggregate
 import com.example.blue.data.repository.DiaryPeriodSummary
 import com.example.blue.data.repository.DiaryRepository
-import com.example.blue.feature.common.FeatureHubScreen
-import com.example.blue.feature.common.FeatureHubTab
-import com.example.blue.feature.common.RefinedBackground
 import com.example.blue.feature.common.RefinedBlue
-import com.example.blue.feature.common.RefinedCard
-import com.example.blue.feature.common.RefinedInk
-import com.example.blue.feature.common.RefinedMuted
-import com.example.blue.feature.common.RefinedPeriodSelector
-import com.example.blue.feature.common.RefinedSegmentedControl
 import com.example.blue.feature.common.RefinedTeal
 import com.example.blue.feature.common.RefinedTopBar
 import com.example.blue.feature.common.RefinedViolet
@@ -104,11 +98,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private val SummaryBackground = RefinedBackground
-private val SummaryTitle = RefinedInk
+private val SummaryBackground = DiaryWash
+private val SummaryTitle = DiaryInk
 private val SummaryBody = Color(0xFF60738D)
-private val SummaryMuted = RefinedMuted
-private val SummaryBlue = RefinedBlue
+private val SummaryMuted = DiaryMuted
+private val SummaryBlue = DiaryBlue
 private val SummaryPurple = RefinedViolet
 private val SummaryGreen = RefinedTeal
 private val summaryChartColors = listOf(
@@ -373,17 +367,19 @@ internal fun longestDiaryStreak(dates: List<LocalDate>): Int {
 fun DiaryYearSummaryScreen(
     repository: DiaryRepository,
     stopWordPreferences: DiaryStopWordPreferences,
+    imageStorage: DiaryImageStorage,
+    onOpenMonth: (Int, Int) -> Unit,
     onBack: () -> Unit,
     showTopBar: Boolean = true,
 ) {
     val factory = remember(repository, stopWordPreferences) { DiaryYearSummaryViewModel.factory(repository, stopWordPreferences) }
     val summaryViewModel: DiaryYearSummaryViewModel = viewModel(factory = factory)
     val state by summaryViewModel.uiState.collectAsStateWithLifecycle()
-    val currentYear = remember { LocalDate.now().year }
 
     DiaryYearSummaryContent(
         state = state,
-        currentYear = currentYear,
+        imageStorage = imageStorage,
+        onOpenMonth = onOpenMonth,
         onYearChange = summaryViewModel::moveToYear,
         onRetry = summaryViewModel::retry,
         onBack = onBack,
@@ -396,63 +392,45 @@ fun DiaryYearSummaryScreen(
 @Composable
 private fun DiaryYearSummaryContent(
     state: DiaryYearSummaryUiState,
-    currentYear: Int,
     onYearChange: (Int) -> Unit,
     onRetry: () -> Unit,
     onBack: () -> Unit,
     showTopBar: Boolean,
+    imageStorage: DiaryImageStorage? = null,
+    onOpenMonth: (Int, Int) -> Unit = { _, _ -> },
     onAddStopWord: (String) -> String? = { null },
     onRemoveStopWord: (String) -> Unit = {},
 ) {
     var showStopWordDialog by rememberSaveable { mutableStateOf(false) }
     Scaffold(
-        containerColor = SummaryBackground,
+        containerColor = if (showTopBar) SummaryBackground else Color.Transparent,
         topBar = { if (showTopBar) RefinedTopBar("日记年度总结", onBack) },
         contentWindowInsets = appScaffoldContentWindowInsets(showTopBar),
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 modifier = Modifier.widthIn(max = 600.dp).fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 34.dp),
+                contentPadding = PaddingValues(start = 14.dp, top = 3.dp, end = 14.dp, bottom = 34.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item(key = "year-selector") {
-                    RefinedPeriodSelector(
-                        label = "${state.year}年",
-                        canMoveForward = state.year < currentYear,
-                        onPrevious = { onYearChange(state.year - 1) },
-                        onNext = { onYearChange(state.year + 1) },
-                    )
+                    DiaryYearBar(state.year, "年度总结", onYearChange)
                 }
-                item(key = "summary-content-${state.year}") {
-                    AnimatedContent(
-                        targetState = state.year,
-                        transitionSpec = {
-                            val direction = if (targetState > initialState) 1 else -1
-                            (fadeIn(tween(180)) + slideInHorizontally(tween(220)) { width -> direction * width / 7 })
-                                .togetherWith(
-                                    fadeOut(tween(160)) +
-                                        slideOutHorizontally(tween(200)) { width -> -direction * width / 7 },
-                                )
-                        },
-                        label = "Diary summary year content",
-                    ) { displayedYear ->
-                        val displayedState = state.takeIf { it.year == displayedYear }
-                        when {
-                            displayedState == null || displayedState.isLoading -> DiarySummaryLoading()
-                            displayedState.errorMessage != null && displayedState.summary == null -> DiarySummaryError(
-                                displayedState.errorMessage.orEmpty(),
-                                onRetry,
-                            )
-                            !displayedState.hasData -> DiarySummaryEmpty(displayedYear)
-                            else -> Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                                DiaryHeadlineMetrics(displayedState)
-                                DiaryMonthlyChartCard(displayedState.months)
-                                DiaryMoodSummaryCard(displayedState.moods)
-                                DiaryMoodTrendCard(displayedState.monthlyMoods)
-                                DiaryWordSummaryCard(displayedState) { showStopWordDialog = true }
+                when {
+                    state.isLoading -> item { DiarySummaryLoading() }
+                    state.errorMessage != null && state.summary == null -> item { DiarySummaryError(state.errorMessage, onRetry) }
+                    !state.hasData -> item { DiarySummaryEmpty(state.year) }
+                    else -> {
+                        item { DiaryHeadlineMetrics(state) }
+                        item { DiaryMonthlyChartCard(state.months) }
+                        state.months.maxByOrNull { it.diaryCount }?.let { month ->
+                            item {
+                                DiaryReviewCard(month, imageStorage) { onOpenMonth(state.year, month.month) }
                             }
                         }
+                        item { DiaryMoodSummaryCard(state.moods) }
+                        item { DiaryMoodTrendCard(state.monthlyMoods) }
+                        item { DiaryWordSummaryCard(state) { showStopWordDialog = true } }
                     }
                 }
             }
@@ -488,8 +466,8 @@ private fun DiaryHeadlineMetrics(state: DiaryYearSummaryUiState) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val (columnCount, numberStyle) = remember(metrics, maxWidth, density, textMeasurer) {
                 val availableWidth = with(density) { maxWidth.toPx() }
-                val tilePadding = with(density) { 24.dp.toPx() }
-                val tileGap = with(density) { 10.dp.toPx() }
+                val tilePadding = with(density) { 6.dp.toPx() }
+                val tileGap = with(density) { 13.dp.toPx() }
                 val unitGap = with(density) { 4.dp.toPx() }
                 fun textWidth(text: String, style: TextStyle) = textMeasurer.measure(
                     text = text, style = style, maxLines = 1, softWrap = false,
@@ -513,12 +491,14 @@ private fun DiaryHeadlineMetrics(state: DiaryYearSummaryUiState) {
                 columns to DiaryMetricNumberStyle.copy(fontSize = fontSize)
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                metrics.chunked(columnCount).forEach { row ->
+                metrics.chunked(columnCount).forEachIndexed { index, row ->
+                    if (index > 0) HorizontalDivider(color = DiaryRule)
                     Row(
                         modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        row.forEach { metric ->
+                        row.forEachIndexed { column, metric ->
+                            if (column > 0) VerticalDivider(Modifier.padding(vertical = 3.dp), color = DiaryRule)
                             DiaryMetric(metric, numberStyle, Modifier.weight(1f).fillMaxHeight())
                         }
                         repeat(columnCount - row.size) { Spacer(Modifier.weight(1f)) }
@@ -532,14 +512,14 @@ private fun DiaryHeadlineMetrics(state: DiaryYearSummaryUiState) {
 private data class DiaryHeadlineMetric(val label: String, val value: String, val unit: String)
 
 private val DiaryMetricLabelStyle = TextStyle(
-    fontSize = 11.sp, lineHeight = 17.sp, letterSpacing = 0.sp, color = SummaryMuted,
+    fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp, color = SummaryMuted,
 )
 private val DiaryMetricNumberStyle = TextStyle(
     fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = 0.sp,
     fontWeight = FontWeight.SemiBold, fontFeatureSettings = "tnum", color = SummaryTitle,
 )
 private val DiaryMetricUnitStyle = TextStyle(
-    fontSize = 11.sp, lineHeight = 17.sp, letterSpacing = 0.sp, color = SummaryMuted,
+    fontSize = 13.sp, lineHeight = 18.sp, letterSpacing = 0.sp, color = SummaryMuted,
 )
 
 private enum class MonthChartMetric { COUNT, CHARACTERS }
@@ -562,20 +542,41 @@ private fun DiaryMonthlyChartContent(months: List<DiaryMonthAggregate>) {
             }
         }
     }
-    DiarySummarySection(title = "每月记录") {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            RefinedSegmentedControl(
-                options = listOf("日记篇数", "文字数量"),
-                selectedIndex = if (metric == MonthChartMetric.COUNT) 0 else 1,
-                onSelected = { metric = if (it == 0) MonthChartMetric.COUNT else MonthChartMetric.CHARACTERS },
-            )
-            DiaryMonthlyBarChart(values = values, color = if (metric == MonthChartMetric.COUNT) SummaryBlue else SummaryPurple)
-            val highest = values.indices.maxByOrNull { values[it] } ?: 0
-            Text(
-                if (values[highest] == 0L) "本年度暂无月度记录" else "${highest + 1}月最高：${values[highest].compactNumber()}${if (metric == MonthChartMetric.COUNT) "篇" else "字"}",
-                style = MaterialTheme.typography.bodyMedium,
-                color = SummaryMuted,
-            )
+    DiarySummarySection("每月记录", action = {
+        Row(Modifier.background(Color(0xFFE8EFF9), CircleShape).padding(2.dp)) {
+            MonthChartMetric.entries.forEach { option ->
+                val active = metric == option
+                Text(if (option == MonthChartMetric.COUNT) "篇数" else "字数",
+                    Modifier.clip(CircleShape).background(if (active) Color.White else Color.Transparent)
+                        .selectable(active) { metric = option }.padding(horizontal = 15.dp, vertical = 4.dp),
+                    fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = if (active) DiaryBlue else DiaryMuted)
+            }
+        }
+    }) {
+        DiaryMonthlyBarChart(values, if (metric == MonthChartMetric.COUNT) "篇" else "字")
+    }
+}
+
+@Composable
+private fun DiaryReviewCard(month: DiaryMonthAggregate, imageStorage: DiaryImageStorage?, onOpen: () -> Unit) {
+    Surface(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).clickable(onClick = onOpen),
+        color = Color.White.copy(.9f)) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            val thumbnail = month.thumbnailPath?.let { imageStorage?.fileFor(it) }
+            if (thumbnail != null) {
+                DiaryMonthThumbnail(thumbnail, 76.dp, DiaryTint)
+            } else {
+                Box(Modifier.size(68.dp).background(DiaryTint, RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_browse_book), null, Modifier.size(30.dp), DiaryBlue)
+                }
+            }
+            Column(Modifier.weight(1f).padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text("本年回顾", fontSize = 13.sp, color = DiaryMuted)
+                Text("${month.month}月写得最多", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = DiaryInk)
+                Text("共写下 ${month.diaryCount} 篇日记", fontSize = 13.sp, color = DiaryMuted)
+            }
+            Text("回看", fontSize = 14.sp, color = DiaryBlue)
+            Icon(painterResource(R.drawable.ic_home_chevron_right), null, Modifier.size(16.dp), DiaryBlue)
         }
     }
 }
@@ -678,29 +679,27 @@ private fun DiaryWordSummaryCard(state: DiaryYearSummaryUiState, onManageStopWor
 }
 
 @Composable
-private fun DiarySummarySection(title: String, content: @Composable () -> Unit) {
-    val icon = when (title) {
-        "这一年的记录" -> R.drawable.ic_home_diary
-        "每月记录" -> R.drawable.ic_calendar
-        "心情分布", "心情变化趋势" -> R.drawable.ic_mood_smile
-        "高频词与词云" -> R.drawable.ic_tag
-        else -> R.drawable.ic_home_diary
-    }
-    RefinedCard(title = title, iconRes = icon, accent = if (title.contains("心情")) SummaryGreen else SummaryBlue) {
-        content()
+private fun DiarySummarySection(
+    title: String,
+    action: @Composable () -> Unit = {},
+    content: @Composable () -> Unit,
+) {
+    Surface(Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = Color.White.copy(.9f)) {
+        Column(Modifier.padding(15.dp), verticalArrangement = Arrangement.spacedBy(15.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(title, Modifier.weight(1f), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = DiaryInk)
+                action()
+            }
+            content()
+        }
     }
 }
 
 @Composable
 private fun DiaryMetric(metric: DiaryHeadlineMetric, numberStyle: TextStyle, modifier: Modifier = Modifier) {
     Column(
-        modifier = modifier
-            .background(
-                Brush.linearGradient(listOf(SummaryTitle.copy(alpha = 0.045f), SummaryTitle.copy(alpha = 0.025f))),
-                RoundedCornerShape(16.dp),
-            )
-            .padding(horizontal = 12.dp, vertical = 13.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = modifier.padding(horizontal = 3.dp, vertical = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
         Text(metric.label, style = DiaryMetricLabelStyle, maxLines = 1, softWrap = false)
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -717,34 +716,36 @@ private fun DiaryMetric(metric: DiaryHeadlineMetric, numberStyle: TextStyle, mod
 }
 
 @Composable
-private fun DiaryMonthlyBarChart(values: List<Long>, color: Color) {
+private fun DiaryMonthlyBarChart(values: List<Long>, unit: String) {
     val maxValue = values.maxOrNull()?.coerceAtLeast(1L) ?: 1L
     val density = LocalDensity.current
     val labelPaint = remember(density) {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            textSize = with(density) { 10.sp.toPx() }
+            textSize = with(density) { 12.sp.toPx() }
             textAlign = Paint.Align.CENTER
             this.color = SummaryMuted.toArgb()
         }
     }
-    Canvas(modifier = Modifier.fillMaxWidth().height(172.dp)) {
+    Canvas(modifier = Modifier.fillMaxWidth().height(126.dp).semantics {
+        contentDescription = values.mapIndexed { index, value -> "${index + 1}月 $value$unit" }.joinToString("，")
+    }) {
         val chartTop = 8.dp.toPx()
         val chartBottom = size.height - 24.dp.toPx()
         val chartHeight = chartBottom - chartTop
         val slot = size.width / 12f
-        val barWidth = slot * 0.42f
+        val barWidth = slot * 0.48f
         repeat(4) { row ->
             val y = chartTop + chartHeight * row / 3f
-            drawLine(Color(0xFFEFF3F9), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+            drawLine(DiaryRule, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
         }
         values.forEachIndexed { index, value ->
             val height = chartHeight * (value.toFloat() / maxValue.toFloat())
             val left = slot * index + (slot - barWidth) / 2f
-            drawRoundRect(
-                color = if (value == 0L) color.copy(alpha = 0.10f) else color.copy(alpha = 0.76f),
+            if (value > 0) drawRoundRect(
+                color = if (value == maxValue) Color(0xFF399AFF) else Color(0xFF90C1FC),
                 topLeft = Offset(left, chartBottom - max(height, 3.dp.toPx())),
                 size = androidx.compose.ui.geometry.Size(barWidth, max(height, 3.dp.toPx())),
-                cornerRadius = androidx.compose.ui.geometry.CornerRadius(5.dp.toPx()),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f),
             )
             drawContext.canvas.nativeCanvas.drawText("${index + 1}", slot * index + slot / 2f, size.height - 5.dp.toPx(), labelPaint)
         }
@@ -877,7 +878,7 @@ private fun diaryMoodScore(mood: Int): Double = when (mood) {
 private fun Long.compactNumber(): String = when {
     this >= 100_000 -> "%.1f万".format(Locale.CHINA, this / 10_000.0)
     this >= 10_000 -> "%.2f万".format(Locale.CHINA, this / 10_000.0)
-    else -> toString()
+    else -> "%,d".format(Locale.CHINA, this)
 }
 
 private fun diarySummaryPreviewState(): DiaryYearSummaryUiState {
@@ -912,11 +913,8 @@ private fun diarySummaryPreviewState(): DiaryYearSummaryUiState {
 @Composable
 private fun DiaryYearSummaryPreview() {
     BlueTheme(darkTheme = false) {
-        FeatureHubScreen(
-            tabs = listOf(FeatureHubTab("archive", "年月"), FeatureHubTab("browse", "浏览"), FeatureHubTab("summary", "总结")),
-            initialPage = 2, accentColor = DiaryBrowseAccent, tabStyle = DiaryBrowseTabStyle,
-        ) {
-            DiaryYearSummaryContent(diarySummaryPreviewState(), 2026, {}, {}, {}, showTopBar = false)
+        DiaryPages(434, initialPage = 2) { _, _, _ ->
+            DiaryYearSummaryContent(diarySummaryPreviewState(), {}, {}, {}, showTopBar = false)
         }
     }
 }
@@ -970,7 +968,7 @@ private fun DiaryYearSummaryChartsPreview() {
 @Composable
 private fun DiaryYearSummaryEmptyPreview() {
     BlueTheme(darkTheme = false) {
-        DiaryYearSummaryContent(DiaryYearSummaryUiState(year = 2026, isLoading = false), 2026, {}, {}, {}, showTopBar = true)
+        DiaryYearSummaryContent(DiaryYearSummaryUiState(year = 2026, isLoading = false), {}, {}, {}, showTopBar = true)
     }
 }
 

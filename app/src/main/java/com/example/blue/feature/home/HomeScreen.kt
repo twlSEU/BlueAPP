@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.example.blue.R
 import com.example.blue.core.navigation.AppDestination
 import com.example.blue.feature.common.appPressScale
+import com.example.blue.feature.reminder.NightlyReminderStatus
 import com.example.blue.ui.theme.BlueTheme
 import java.time.LocalDate
 import java.time.format.TextStyle
@@ -136,6 +137,9 @@ fun HomeScreen(
                         onActionClick = { onActionClick(feature.primaryAction.destination) },
                         onOverviewClick = onOverviewClick,
                     )
+                }
+                item(key = "nightly-reminder") {
+                    NightlyReminderStatus(colors.surface, colors.body, colors.muted)
                 }
                 item(key = "backup", contentType = "home-backup") {
                     BackupSection(colors, onActionClick)

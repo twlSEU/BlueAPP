@@ -1,6 +1,5 @@
 package com.example.blue.feature.diary
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,17 +15,9 @@ import com.example.blue.data.local.entity.DiaryImageEntity
 import com.example.blue.data.local.entity.DiaryMoodEntity
 import com.example.blue.data.local.entity.DiaryMoodIds
 import com.example.blue.data.local.entity.DiaryWithImages
-import com.example.blue.feature.common.FeatureHubScreen
-import com.example.blue.feature.common.FeatureHubTab
 import com.example.blue.ui.theme.BlueTheme
 import java.time.LocalDate
 import java.time.LocalTime
-
-private val BrowsePreviewTabs = listOf(
-    FeatureHubTab("archive", "年月"),
-    FeatureHubTab("browse", "浏览"),
-    FeatureHubTab("summary", "总结"),
-)
 
 private fun previewDiary(
     id: String,
@@ -79,20 +70,15 @@ internal fun DiaryBrowsePreviewContent() {
         DiaryBrowseUiState(items = BrowsePreviewDiaries, totalCount = 428, isRefreshing = false)
     }
     BlueTheme(darkTheme = false) {
-        FeatureHubScreen(
-            tabs = BrowsePreviewTabs,
-            accentColor = DiaryBrowseAccent,
-            tabStyle = DiaryBrowseTabStyle,
-            initialPage = 1,
-        ) {
+        DiaryPages(state.totalCount, initialPage = 1) { _, _, _ ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 14.dp, top = 6.dp, end = 14.dp, bottom = 30.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item { DiaryBrowseControls(state, onDateChange = { _, _, _ -> }, onOrderChange = {}) }
+                item { DiaryBrowseMonth(java.time.YearMonth.of(2026, 9), true) {} }
                 items(BrowsePreviewDiaries, key = { it.diary.id }) { diary ->
-                    DiaryBrowseCard(diary, imageStorage, onOpenDiary = {}, onPreview = { _, _ -> })
+                    DiaryTimelineEntry(diary, imageStorage, {}, { _, _ -> }, {})
                 }
             }
         }

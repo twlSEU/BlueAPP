@@ -127,6 +127,11 @@ class OfflineAccountRepository(
         }
     }
 
+    override fun observePeriodSummary(startDate: LocalDate?, endDateExclusive: LocalDate?): Flow<AccountPeriodSummary> {
+        if (startDate == null && endDateExclusive == null) return accountDao.observeAllTimeSummary()
+        return accountDao.observePeriodSummary(requireNotNull(startDate), requireNotNull(endDateExclusive))
+    }
+
     override fun observeYearSummary(year: Int): Flow<AccountPeriodSummary> {
         val (start, end) = yearRange(year)
         return accountDao.observePeriodSummary(start, end)

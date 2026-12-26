@@ -120,9 +120,6 @@ import com.example.blue.feature.common.AppDatePickerDialog
 import com.example.blue.feature.common.AppDateTimeSelectorRow
 import com.example.blue.feature.common.AppTimePickerDialog
 import com.example.blue.feature.common.DeleteConfirmationDialog
-import com.example.blue.feature.common.FeatureHubScreen
-import com.example.blue.feature.common.FeatureHubTab
-import com.example.blue.feature.common.FeatureHubTabStyle
 import com.example.blue.feature.common.appScaffoldContentWindowInsets
 import com.example.blue.model.AccountSummary
 import com.example.blue.model.AccountType
@@ -176,14 +173,6 @@ private val ArchiveMonthAccents = listOf(
     Color(0xFFFFC2C8), Color(0xFFFFD29A), Color(0xFFC8B1FF), Color(0xFFA3E8DA),
     Color(0xFFB4D4FF), Color(0xFFB6DFFF), Color(0xFFAFDFDF), Color(0xFFD4C1FF),
 )
-internal val AccountingArchiveTabStyle = FeatureHubTabStyle(
-    backgroundColor = ArchiveBackground,
-    selectedColor = AccountingArchiveAccent,
-    unselectedColor = ArchiveMuted,
-    fontSize = 16.sp,
-    indicatorWidth = 26.dp,
-    showDivider = false,
-)
 
 internal fun accountingExpenseHeatLevel(cents: Long): Int? = when {
     cents <= 0L -> null
@@ -202,7 +191,6 @@ fun AccountingYearScreen(
     onOpenMonth: (Int, Int) -> Unit,
     onBack: () -> Unit,
     showTopBar: Boolean = true,
-    paymentLink: (@Composable () -> Unit)? = null,
 ) {
     val today = remember { LocalDate.now() }
     val currentYear = today.year
@@ -216,7 +204,6 @@ fun AccountingYearScreen(
         year = year,
         currentYear = currentYear,
         displayedMonths = displayedMonths,
-        paymentLink = paymentLink,
         monthlyAggregates = monthlyAggregates,
         onYearChange = { year = it },
         onOpenMonth = onOpenMonth,
@@ -230,7 +217,6 @@ private fun AccountingYearContent(
     year: Int,
     currentYear: Int,
     displayedMonths: List<Int>,
-    paymentLink: (@Composable () -> Unit)? = null,
     monthlyAggregates: List<AccountMonthlyAggregate>,
     onYearChange: (Int) -> Unit,
     onOpenMonth: (Int, Int) -> Unit,
@@ -257,7 +243,6 @@ private fun AccountingYearContent(
                         pillStyle = true,
                     )
                 }
-                if (paymentLink != null) item(key = "payments") { paymentLink() }
                 items(
                     items = displayedMonths,
                     key = { month -> "$year-$month" },
@@ -2561,21 +2546,21 @@ private fun accountingMonthPreviewEntries(): List<AccountEntryWithCategory> {
 }
 
 @Preview(
-    name = "记账 · 年月 · 设计",
+    name = "记账 · 按年查看 · 设计",
     showBackground = true,
     widthDp = 390,
     heightDp = 780,
 )
 @Preview(
-    name = "记账 · 年月 · 手机",
+    name = "记账 · 按年查看 · 手机",
     showBackground = true,
     showSystemUi = true,
     widthDp = 390,
     heightDp = 844,
 )
-@Preview(name = "记账 · 年月 · 窄屏", showBackground = true, showSystemUi = true, widthDp = 320, heightDp = 800)
+@Preview(name = "记账 · 按年查看 · 窄屏", showBackground = true, showSystemUi = true, widthDp = 320, heightDp = 800)
 @Preview(
-    name = "记账 · 年月 · 大字体",
+    name = "记账 · 按年查看 · 大字体",
     showBackground = true,
     showSystemUi = true,
     widthDp = 390,
@@ -2593,26 +2578,16 @@ private fun AccountingYearScreenPreview() {
     )
 
     BlueTheme(darkTheme = false, dynamicColor = false) {
-        FeatureHubScreen(
-            tabs = listOf(
-                FeatureHubTab("archive", "年月"),
-                FeatureHubTab("browse", "浏览"),
-                FeatureHubTab("summary", "总结"),
-            ),
-            accentColor = AccountingArchiveAccent,
-            tabStyle = AccountingArchiveTabStyle,
-        ) {
-            AccountingYearContent(
-                year = 2026,
-                currentYear = 2026,
-                displayedMonths = accountingMonthsForYear(2026, LocalDate.of(2026, 10, 5)),
-                monthlyAggregates = aggregates,
-                onYearChange = {},
-                onOpenMonth = { _, _ -> },
-                onBack = {},
-                showTopBar = false,
-            )
-        }
+        AccountingYearContent(
+            year = 2026,
+            currentYear = 2026,
+            displayedMonths = accountingMonthsForYear(2026, LocalDate.of(2026, 10, 5)),
+            monthlyAggregates = aggregates,
+            onYearChange = {},
+            onOpenMonth = { _, _ -> },
+            onBack = {},
+            showTopBar = true,
+        )
     }
 }
 

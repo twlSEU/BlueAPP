@@ -2,6 +2,7 @@ package com.example.blue.feature.accounting
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -14,13 +15,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
@@ -29,24 +35,33 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalInspectionMode
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -62,33 +77,15 @@ import com.example.blue.data.repository.AccountCategoryAggregate
 import com.example.blue.data.repository.AccountMonthlyAggregate
 import com.example.blue.data.repository.AccountPeriodSummary
 import com.example.blue.data.repository.AccountRepository
-import com.example.blue.feature.common.FeatureHubScreen
-import com.example.blue.feature.common.FeatureHubTab
-import com.example.blue.feature.common.RefinedBackground
-import com.example.blue.feature.common.RefinedBlue
-import com.example.blue.feature.common.RefinedCard
-import com.example.blue.feature.common.RefinedCoral
-import com.example.blue.feature.common.RefinedInk
-import com.example.blue.feature.common.RefinedLine
-import com.example.blue.feature.common.RefinedMetric
-import com.example.blue.feature.common.RefinedMuted
-import com.example.blue.feature.common.RefinedPeriodSelector
-import com.example.blue.feature.common.RefinedTeal
-import com.example.blue.feature.common.RefinedTopBar
 import com.example.blue.feature.common.appScaffoldContentWindowInsets
 import com.example.blue.model.AccountType
 import com.example.blue.ui.theme.BlueTheme
 import java.time.LocalDate
 import java.time.Year
 
-private val YearSummaryBackground = RefinedBackground
-private val YearSummarySurface = Color(0xFFFEFFFF)
-private val YearSummaryText = RefinedInk
-private val YearSummaryMuted = RefinedMuted
-private val YearSummaryAccent = RefinedBlue
-private val YearSummaryBorder = RefinedLine
-private val YearSummaryIncome = RefinedTeal
-private val YearSummaryExpense = RefinedCoral
+internal val YearSummaryIncome = Color(0xFF00AD58)
+internal val YearSummaryExpense = BrowseAccent
+private val YearSummaryError = Color(0xFFB73D4D)
 
 @Composable
 fun AccountingYearSummaryScreen(
@@ -106,7 +103,7 @@ fun AccountingYearSummaryScreen(
     AccountingYearSummaryContent(
         topics = { TopicSummaryCard(repository.topics, topicState) },
         uiState = uiState,
-        onYearChange = { if (it >= MIN_SUPPORTED_YEAR) summaryViewModel.selectYear(it) },
+        onYearChange = summaryViewModel::selectYear,
         onRetry = summaryViewModel::retry, onBack = onBack, showTopBar = showTopBar,
     )
 }
@@ -120,99 +117,76 @@ private fun AccountingYearSummaryContent(
     showTopBar: Boolean,
     topics: @Composable () -> Unit = {},
 ) {
+    var showYears by rememberSaveable { mutableStateOf(false) }
+    var hidden by rememberSaveable { mutableStateOf(false) }
+    val today = LocalDate.now()
+    if (showYears) {
+        SummaryYearPicker(
+            year = uiState.year, currentYear = today.year,
+            onDismiss = { showYears = false },
+            onSelected = {
+                showYears = false
+                onYearChange(it)
+            },
+        )
+    }
     Scaffold(
-        containerColor = YearSummaryBackground,
-        topBar = { if (showTopBar) RefinedTopBar(title = "年度总结", onBack = onBack) },
+        containerColor = BrowseBackground,
         contentWindowInsets = appScaffoldContentWindowInsets(showTopBar),
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 modifier = Modifier.widthIn(max = 600.dp).fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 34.dp),
+                contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 26.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item(key = "year-selector") {
-                    RefinedPeriodSelector(
-                        label = "${uiState.year}年",
-                        canMoveForward = uiState.year < LocalDate.now().year,
-                        onPrevious = { onYearChange(uiState.year - 1) },
-                        onNext = { onYearChange(uiState.year + 1) },
-                    )
+                    AccountingHeader(title = "总结", onBack = if (showTopBar) onBack else null) {
+                        AccountingPeriodButton("${uiState.year}年") { showYears = true }
+                    }
                 }
-
                 when {
-                    uiState.isLoading -> {
-                        item(key = "year-loading") {
-                            YearSummaryStateCard(
-                                title = "正在生成年度总结",
-                                message = "聚合全年账目，不会读取无关历史记录。",
-                                loading = true,
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = tween(180),
-                                    placementSpec = tween(220),
-                                    fadeOutSpec = tween(180),
-                                ),
-                            )
-                        }
+                    uiState.isLoading -> item(key = "year-loading") {
+                        YearSummaryStateCard("正在生成年度总结", "正在统计${uiState.year}年的收支…", loading = true)
                     }
-                    uiState.errorMessage != null -> {
-                        item(key = "year-error") {
-                            YearSummaryErrorCard(
-                                message = uiState.errorMessage.orEmpty(),
-                                onRetry = onRetry,
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = tween(180),
-                                    placementSpec = tween(220),
-                                    fadeOutSpec = tween(180),
-                                ),
-                            )
-                        }
+                    uiState.errorMessage != null -> item(key = "year-error") {
+                        YearSummaryErrorCard(uiState.errorMessage, onRetry)
                     }
-                    uiState.isEmpty -> {
-                        item(key = "year-empty") {
-                            YearSummaryStateCard(
-                                title = "${uiState.year}年还没有账目",
-                                message = "记录第一笔收支后，这里会自动生成总结。",
-                                modifier = Modifier.animateItem(
-                                    fadeInSpec = tween(180),
-                                    placementSpec = tween(220),
-                                    fadeOutSpec = tween(180),
-                                ),
-                            )
-                        }
+                    uiState.isEmpty -> item(key = "year-empty") {
+                        YearSummaryStateCard("${uiState.year}年还没有账目", "记录第一笔收支后，这里会自动生成总结。")
                     }
                     else -> {
                         val summary = requireNotNull(uiState.summary)
+                        val expenses = uiState.categories.filter { it.type == AccountType.EXPENSE }
+                        val income = uiState.categories.filter { it.type == AccountType.INCOME }
+                        val currentYear = uiState.year == today.year
+                        val monthDivisor = if (currentYear) today.monthValue else 12
+                        val dayDivisor = if (currentYear) today.dayOfYear else Year.of(uiState.year).length()
                         item(key = "year-total") {
-                            YearTotalsCard(summary)
+                            AccountingSummaryCard(summary, "年度结余", hidden, balanceFirst = true) { hidden = !hidden }
+                        }
+                        item(key = "year-trend") {
+                            CashFlowTrendCard(uiState.year, uiState.months, monthDivisor)
+                        }
+                        item(key = "expense-categories") {
+                            AnnualCategoryCard(AccountType.EXPENSE, expenses)
+                        }
+                        item(key = "income-categories") {
+                            AnnualCategoryCard(AccountType.INCOME, income)
                         }
                         item(key = "year-month-chart") {
-                            MonthlyCashFlowCard(months = uiState.months)
+                            MonthlyCashFlowCard(uiState.months)
                         }
                         item(key = "year-highlights") {
-                            val highestExpenseMonth = uiState.months
-                                .filter { it.expenseInCents > 0L }
-                                .maxByOrNull { it.expenseInCents }
-                            val largestExpenseCategory = uiState.categories
-                                .filter { it.type == AccountType.EXPENSE && it.totalInCents > 0L }
-                                .maxByOrNull { it.totalInCents }
                             YearHighlightsCard(
-                                highestExpenseMonth = highestExpenseMonth,
-                                largestExpenseCategory = largestExpenseCategory,
+                                highestExpenseMonth = uiState.months.filter { it.expenseInCents > 0L }
+                                    .maxByOrNull { it.expenseInCents },
+                                largestExpenseCategory = expenses.filter { it.totalInCents > 0L }
+                                    .maxByOrNull { it.totalInCents },
                                 largestExpenseInCents = summary.largestExpenseInCents,
                             )
                         }
                         item(key = "year-record-stats") {
-                            val monthDivisor = if (uiState.year == LocalDate.now().year) {
-                                LocalDate.now().monthValue
-                            } else {
-                                12
-                            }
-                            val dayDivisor = if (uiState.year == LocalDate.now().year) {
-                                LocalDate.now().dayOfYear
-                            } else {
-                                Year.of(uiState.year).length()
-                            }
                             YearRecordStatsCard(
                                 entryCount = summary.entryCount,
                                 recordDays = summary.recordDays,
@@ -220,27 +194,51 @@ private fun AccountingYearSummaryContent(
                                 dailyAverageInCents = roundedAverage(summary.expenseInCents, dayDivisor),
                             )
                         }
-                        item(key = "topics") { topics() }
-                        item(key = "expense-categories") {
-                            CategoryShareCard(
-                                title = "支出分类占比",
-                                emptyText = "本年没有支出记录",
-                                categories = uiState.categories.filter { it.type == AccountType.EXPENSE },
-                                accent = YearSummaryExpense,
-                            )
-                        }
-                        item(key = "income-categories") {
-                            CategoryShareCard(
-                                title = "收入分类占比",
-                                emptyText = "本年没有收入记录",
-                                categories = uiState.categories.filter { it.type == AccountType.INCOME },
-                                accent = YearSummaryIncome,
-                            )
-                        }
                     }
                 }
-                if (uiState.isEmpty || uiState.errorMessage != null || uiState.isLoading) {
-                    item(key = "topics") { topics() }
+                item(key = "topics") { topics() }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SummaryYearPicker(year: Int, currentYear: Int, onDismiss: () -> Unit, onSelected: (Int) -> Unit) {
+    val grid = rememberLazyGridState(initialFirstVisibleItemIndex = (currentYear - year).coerceAtLeast(0))
+    ModalBottomSheet(
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        onDismissRequest = onDismiss, containerColor = Color(0xFFF7FAFE),
+        shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
+        scrimColor = Color(0x630B1C34),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("选择年份", Modifier.weight(1f), color = BrowseText, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp).background(BrowseTrack, CircleShape)) {
+                Icon(painterResource(R.drawable.ic_close), "关闭年份选择", Modifier.size(19.dp), BrowseMuted)
+            }
+        }
+        LazyVerticalGrid(
+            columns = GridCells.Adaptive(82.dp), state = grid,
+            modifier = Modifier.fillMaxWidth().heightIn(max = 360.dp),
+            contentPadding = PaddingValues(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            items(currentYear - MIN_SUPPORTED_YEAR + 1) { index ->
+                val value = currentYear - index
+                val active = year == value
+                Box(
+                    Modifier.clip(RoundedCornerShape(13.dp)).background(if (active) BrowseAccent else BrowseTrack)
+                        .selectable(active) { onSelected(value) }.heightIn(min = 46.dp).padding(6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "${value}年", fontWeight = FontWeight.SemiBold, color = if (active) Color.White else BrowseText,
+                        maxLines = 1, autoSize = TextAutoSize.StepBased(11.sp, 15.sp),
+                    )
                 }
             }
         }
@@ -248,46 +246,8 @@ private fun AccountingYearSummaryContent(
 }
 
 @Composable
-private fun YearTotalsCard(summary: AccountPeriodSummary) {
-    val expense = "¥${AmountUtils.formatCents(summary.expenseInCents)}"
-    val longAmount = expense.length > 14
-    RefinedCard(
-        title = "全年汇总", subtitle = "${summary.entryCount} 笔账目 · ${summary.recordDays} 个记账日",
-        iconRes = R.drawable.ic_accounting,
-    ) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("全年支出", fontSize = 12.sp, color = YearSummaryMuted)
-            Text(
-                if (longAmount) expense.replace(",", ",\u200B") else expense,
-                modifier = Modifier.fillMaxWidth(), fontSize = 38.sp, lineHeight = 46.sp,
-                fontWeight = FontWeight.SemiBold, color = YearSummaryText,
-                maxLines = if (longAmount) 2 else 1, softWrap = longAmount,
-                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 38.sp, stepSize = 0.5.sp),
-            )
-        }
-        HorizontalDivider(color = YearSummaryBorder)
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            RefinedMetric("全年收入", "¥${AmountUtils.formatCents(summary.incomeInCents)}", Modifier.weight(1f), YearSummaryIncome)
-            val balance = summary.incomeInCents - summary.expenseInCents
-            RefinedMetric("全年结余", "¥${AmountUtils.formatCents(balance)}", Modifier.weight(1f), if (balance < 0) YearSummaryExpense else YearSummaryText)
-        }
-    }
-}
-
-@Composable
 private fun MonthlyCashFlowCard(months: List<AccountMonthlyAggregate>) {
-    val monthMap = remember(months) { months.associateBy { it.month } }
-    val allMonths = remember(monthMap) {
-        (1..12).map { month ->
-            monthMap[month] ?: AccountMonthlyAggregate(
-                month = month,
-                incomeInCents = 0L,
-                expenseInCents = 0L,
-                entryCount = 0,
-                recordDays = 0,
-            )
-        }
-    }
+    val allMonths = remember(months) { calendarMonths(months) }
     var entered by remember(months) { mutableStateOf(false) }
     LaunchedEffect(months) { entered = true }
     val reveal by animateFloatAsState(
@@ -298,7 +258,7 @@ private fun MonthlyCashFlowCard(months: List<AccountMonthlyAggregate>) {
     val visibleReveal = if (LocalInspectionMode.current) 1f else reveal
     val maximum = allMonths.maxOfOrNull { maxOf(it.incomeInCents, it.expenseInCents) }?.coerceAtLeast(1L) ?: 1L
 
-    YearSummaryCard(title = "每月收支", supportingText = "绿色为收入，红色为支出；下方显示每月结余") {
+    YearSummaryCard(title = "每月收支", headerAction = { CashFlowLegend() }) {
         Canvas(
             modifier = Modifier
                 .fillMaxWidth()
@@ -315,10 +275,10 @@ private fun MonthlyCashFlowCard(months: List<AccountMonthlyAggregate>) {
             val barWidth = (groupWidth * 0.24f).coerceAtLeast(3.dp.toPx())
             repeat(3) { level ->
                 val y = baselineY - chartHeight * (level + 1) / 3f
-                drawLine(YearSummaryBorder.copy(alpha = 0.7f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
+                drawLine(BrowseBorder.copy(alpha = 0.7f), Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
             }
             drawLine(
-                color = YearSummaryBorder,
+                color = BrowseBorder,
                 start = Offset(0f, baselineY),
                 end = Offset(size.width, baselineY),
                 strokeWidth = 1.dp.toPx(),
@@ -351,7 +311,7 @@ private fun MonthlyCashFlowCard(months: List<AccountMonthlyAggregate>) {
                     text = month.toString(),
                     modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.labelSmall,
-                    color = YearSummaryMuted,
+                    color = BrowseMuted,
                     textAlign = TextAlign.Center,
                 )
             }
@@ -360,16 +320,16 @@ private fun MonthlyCashFlowCard(months: List<AccountMonthlyAggregate>) {
             items(allMonths, key = { it.month }) { item ->
                 Column(
                     modifier = Modifier
-                        .background(Color(0xFFF6F9FB), RoundedCornerShape(13.dp))
+                        .background(Color(0xFFEEF5FF), RoundedCornerShape(13.dp))
                         .padding(horizontal = 11.dp, vertical = 9.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Text("${item.month}月结余", style = MaterialTheme.typography.labelSmall, color = YearSummaryMuted)
+                    Text("${item.month}月结余", style = MaterialTheme.typography.labelSmall, color = BrowseMuted)
                     Text(
                         "¥${AmountUtils.formatCents(item.balanceInCents)}",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (item.balanceInCents < 0L) YearSummaryExpense else YearSummaryText,
+                        color = if (item.balanceInCents < 0L) YearSummaryError else BrowseText,
                     )
                 }
             }
@@ -383,7 +343,7 @@ private fun YearHighlightsCard(
     largestExpenseCategory: AccountCategoryAggregate?,
     largestExpenseInCents: Long,
 ) {
-    YearSummaryCard(title = "年度亮点", supportingText = "快速定位主要支出") {
+    YearSummaryCard(title = "年度亮点") {
         YearDetailRow(
             label = "最高支出月份",
             value = highestExpenseMonth?.let {
@@ -417,7 +377,7 @@ private fun YearRecordStatsCard(
 ) {
     YearSummaryCard(
         title = "记录概览",
-        supportingText = "日均按自然日计算，当前年份按已过去天数计算",
+        supportingText = "日均按自然日计算，今年统计至今天",
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             YearMetricTile("记账笔数", "$entryCount 笔", Modifier.weight(1f))
@@ -441,51 +401,70 @@ private fun YearRecordStatsCard(
 
 @Composable
 private fun YearMetricTile(label: String, value: String, modifier: Modifier = Modifier) {
-    RefinedMetric(label, value, modifier)
+    Column(
+        modifier.background(Color(0xFFEEF5FF), RoundedCornerShape(14.dp)).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(label, color = BrowseMuted, fontSize = 13.sp)
+        Text(
+            value.replace(",", ",\u200B"), color = BrowseText, fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.sp, lineHeight = 25.sp, maxLines = if (value.length > 14) 2 else 1,
+            autoSize = TextAutoSize.StepBased(8.sp, 20.sp),
+        )
+    }
 }
 
 @Composable
-private fun YearSummaryCard(
+internal fun YearSummaryCard(
     title: String,
-    supportingText: String,
+    supportingText: String? = null,
+    headerAction: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    RefinedCard(
-        title = title, subtitle = supportingText,
-        iconRes = when (title) {
-            "每月收支" -> R.drawable.ic_calendar
-            "年度亮点" -> R.drawable.ic_tag
-            else -> R.drawable.ic_accounting
-        },
-        accent = when {
-            title.startsWith("收入") -> YearSummaryIncome
-            title.startsWith("支出") -> YearSummaryExpense
-            else -> YearSummaryAccent
-        },
-        content = content,
-    )
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = BrowseSurface),
+        border = BorderStroke(0.8.dp, Color.White),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    title, Modifier.weight(1f).semantics { heading() },
+                    color = BrowseText, fontWeight = FontWeight.Bold, letterSpacing = 0.sp,
+                    fontSize = 18.sp, maxLines = 1, autoSize = TextAutoSize.StepBased(13.sp, 18.sp),
+                )
+                headerAction?.invoke()
+            }
+            if (supportingText != null) {
+                Text(supportingText, color = BrowseMuted, fontSize = 12.sp, lineHeight = 18.sp)
+            }
+            Spacer(Modifier.height(10.dp))
+            content()
+        }
+    }
 }
 
 @Composable
 private fun YearDetailRow(label: String, value: String, showDivider: Boolean = true) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = YearSummaryMuted)
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = BrowseMuted)
         Text(
             value,
             modifier = Modifier.weight(1.15f),
             style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold,
-            color = YearSummaryText,
+            color = BrowseText,
             textAlign = TextAlign.End,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
-    if (showDivider) HorizontalDivider(color = Color(0xFFEEF2F5))
+    if (showDivider) HorizontalDivider(color = BrowseBorder)
 }
 
 @Composable
@@ -498,7 +477,7 @@ private fun YearSummaryStateCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = YearSummarySurface),
+        colors = CardDefaults.cardColors(containerColor = BrowseSurface),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 36.dp),
@@ -506,17 +485,17 @@ private fun YearSummaryStateCard(
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (loading) {
-                CircularProgressIndicator(modifier = Modifier.size(30.dp), color = YearSummaryAccent, strokeWidth = 2.5.dp)
+                CircularProgressIndicator(modifier = Modifier.size(30.dp), color = BrowseAccent, strokeWidth = 2.5.dp)
             } else {
                 Box(
-                    modifier = Modifier.size(44.dp).background(YearSummaryAccent.copy(alpha = 0.12f), CircleShape),
+                    modifier = Modifier.size(44.dp).background(BrowseAccent.copy(alpha = 0.12f), CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text("¥", color = YearSummaryAccent, fontWeight = FontWeight.SemiBold)
+                    Text("¥", color = BrowseAccent, fontWeight = FontWeight.SemiBold)
                 }
             }
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = YearSummaryText)
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = YearSummaryMuted, textAlign = TextAlign.Center)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = BrowseText)
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = BrowseMuted, textAlign = TextAlign.Center)
         }
     }
 }
@@ -537,11 +516,11 @@ private fun YearSummaryErrorCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(message, style = MaterialTheme.typography.bodyMedium, color = YearSummaryExpense, textAlign = TextAlign.Center)
+            Text(message, style = MaterialTheme.typography.bodyMedium, color = YearSummaryError, textAlign = TextAlign.Center)
             Button(
                 onClick = onRetry,
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = YearSummaryExpense.copy(alpha = 0.10f), contentColor = YearSummaryExpense),
+                colors = ButtonDefaults.buttonColors(containerColor = YearSummaryError.copy(alpha = 0.10f), contentColor = YearSummaryError),
             ) {
                 Text("重新加载")
             }
@@ -557,8 +536,10 @@ internal fun roundedAverage(totalInCents: Long, divisor: Int): Long {
 }
 
 private fun accountingSummaryPreviewState(): AccountingYearSummaryUiState {
-    val months = (1..9).map { month ->
-        AccountMonthlyAggregate(month, 640_000L + month * 8_000L, 220_000L + month * 17_000L, 16 + month, 10 + month)
+    val monthlyExpense = listOf(2600, 3100, 2800, 3500, 3200, 2400, 2700, 3400, 3200, 2900, 3750, 4200)
+    val monthlyIncome = listOf(4600, 5600, 6000, 5600, 6300, 7100, 6000, 5600, 6200, 6400, 7600, 8100)
+    val months = monthlyExpense.mapIndexed { index, expense ->
+        AccountMonthlyAggregate(index + 1, monthlyIncome[index] * 100L, expense * 100L, 16 + index, 10 + index)
     }
     val income = months.sumOf { it.incomeInCents }
     val expense = months.sumOf { it.expenseInCents }
@@ -584,10 +565,7 @@ private fun accountingSummaryPreviewState(): AccountingYearSummaryUiState {
 @Composable
 private fun AccountingYearSummaryScreenPreview() {
     BlueTheme(darkTheme = false) {
-        FeatureHubScreen(
-            tabs = listOf(FeatureHubTab("archive", "年月"), FeatureHubTab("browse", "浏览"), FeatureHubTab("summary", "总结")),
-            initialPage = 2, accentColor = AccountingArchiveAccent, tabStyle = AccountingArchiveTabStyle,
-        ) {
+        AccountingPager(initialPage = 2) {
             AccountingYearSummaryContent(accountingSummaryPreviewState(), {}, {}, {}, showTopBar = false)
         }
     }
@@ -601,13 +579,13 @@ private fun AccountingSummaryCategoriesPreview() {
     val summary = requireNotNull(state.summary)
     BlueTheme(darkTheme = false) {
         LazyColumn(
-            Modifier.fillMaxSize().background(YearSummaryBackground),
+            Modifier.fillMaxSize().background(BrowseBackground),
             contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item { YearHighlightsCard(state.months.maxByOrNull { it.expenseInCents }, state.categories.filter { it.type == AccountType.EXPENSE }.maxByOrNull { it.totalInCents }, summary.largestExpenseInCents) }
             item { YearRecordStatsCard(summary.entryCount, summary.recordDays, roundedAverage(summary.expenseInCents, 9), roundedAverage(summary.expenseInCents, 273)) }
-            item { CategoryShareCard("支出分类占比", "本年没有支出记录", state.categories.filter { it.type == AccountType.EXPENSE }, YearSummaryExpense) }
-            item { CategoryShareCard("收入分类占比", "本年没有收入记录", state.categories.filter { it.type == AccountType.INCOME }, YearSummaryIncome) }
+            item { AnnualCategoryCard(AccountType.EXPENSE, state.categories.filter { it.type == AccountType.EXPENSE }) }
+            item { AnnualCategoryCard(AccountType.INCOME, state.categories.filter { it.type == AccountType.INCOME }) }
         }
     }
 }

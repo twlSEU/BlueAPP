@@ -51,12 +51,11 @@ import androidx.navigation.compose.composable
 import com.example.blue.core.AppContainer
 import com.example.blue.core.util.SleepDateRules
 import com.example.blue.feature.payment.PaymentEditor
-import com.example.blue.feature.payment.PaymentLink
 import com.example.blue.feature.payment.PaymentScreen
 import com.example.blue.feature.accounting.AccountEditorScreen
-import com.example.blue.feature.accounting.AccountingArchiveAccent
-import com.example.blue.feature.accounting.AccountingArchiveTabStyle
+import com.example.blue.feature.accounting.AccountingPager
 import com.example.blue.feature.accounting.AccountingBrowseScreen
+import com.example.blue.feature.accounting.AccountingCalendarScreen
 import com.example.blue.feature.accounting.AccountingDayScreen
 import com.example.blue.feature.accounting.AccountingMonthScreen
 import com.example.blue.feature.accounting.AccountingYearScreen
@@ -65,10 +64,8 @@ import com.example.blue.feature.accounting.CategoryScreen
 import com.example.blue.feature.backup.BackupAction
 import com.example.blue.feature.backup.BackupActionHost
 import com.example.blue.feature.common.FeatureHubScreen
-import com.example.blue.feature.common.FeatureHubTab
 import com.example.blue.feature.diary.DiaryBrowseScreen
-import com.example.blue.feature.diary.DiaryBrowseAccent
-import com.example.blue.feature.diary.DiaryBrowseTabStyle
+import com.example.blue.feature.diary.DiaryPager
 import com.example.blue.feature.diary.DiaryEditorScreen
 import com.example.blue.feature.diary.DiaryMonthScreen
 import com.example.blue.feature.diary.DiaryYearScreen
@@ -93,6 +90,7 @@ import com.example.blue.feature.time.LifeTraceScreen
 import com.example.blue.feature.time.TimeEventDetailScreen
 import com.example.blue.feature.time.TimeEventEditorScreen
 import com.example.blue.feature.time.TimeEventListScreen
+import com.example.blue.feature.reminder.NightlyAction
 import com.example.blue.model.AccountType
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -182,12 +180,7 @@ fun LifeRecordNavHost(
                         when (destination) {
                             HomeActionDestination.DIARY_QUICK_ADD ->
                                 navController.navigateFromClick(Routes.DiaryQuick)
-                            HomeActionDestination.ACCOUNTING_QUICK_ENTRY -> {
-                                val today = LocalDate.now()
-                                navController.navigateFromClick(
-                                    "accounting/editor/new/${today.year}/${today.monthValue}/${today.dayOfMonth}",
-                                )
-                            }
+                            HomeActionDestination.ACCOUNTING_QUICK_ENTRY -> navController.openNewAccountEntry()
                             HomeActionDestination.SLEEP_QUICK_RECORD ->
                                 navController.navigateFromClick(
                                     SleepDateRules.defaultQuickRecordDate(LocalDateTime.now()).sleepEditorRoute(),
@@ -288,11 +281,14 @@ fun LifeRecordNavHost(
                 DiaryYearSummaryScreen(
                     repository = container.diaryRepository,
                     stopWordPreferences = container.diaryStopWordPreferences,
+                    imageStorage = container.diaryImageStorage,
+                    onOpenMonth = { year, month -> navController.navigateFromClick("diary/month/$year/$month") },
                     onBack = navController::navigateUpFromClick,
                 )
             }
             composable(Routes.DiaryArchive) {
                 DiaryYearScreen(
+                    onNewDiary = { year, month -> navController.navigateFromClick("diary/editor/new/$year/$month") },
                     repository = container.diaryRepository,
                     imageStorage = container.diaryImageStorage,
                     onOpenMonth = { year, month -> navController.navigateFromClick("diary/month/$year/$month") },
@@ -382,6 +378,7 @@ fun LifeRecordNavHost(
             composable(Routes.AccountingBrowse) {
                 AccountingBrowseScreen(
                     repository = container.accountRepository,
+                    onAddEntry = { navController.openNewAccountEntry() },
                     onOpenEntry = { id -> navController.navigateFromClick("accounting/editor/$id") },
                     onBack = navController::navigateUpFromClick,
                 )
@@ -573,27 +570,15 @@ fun LifeRecordNavHost(
     }
 }
 
-private val diaryHubTabs = listOf(
-    FeatureHubTab(key = "archive", label = "年月"),
-    FeatureHubTab(key = "browse", label = "浏览"),
-    FeatureHubTab(key = "summary", label = "总结"),
-)
-
-private val accountingHubTabs = listOf(
-    FeatureHubTab(key = "archive", label = "年月"),
-    FeatureHubTab(key = "browse", label = "浏览"),
-    FeatureHubTab(key = "summary", label = "总结"),
-)
-
 @Composable
 private fun DiaryHubScreen(container: AppContainer, navController: NavHostController) {
-    FeatureHubScreen(
-        tabs = diaryHubTabs,
-        accentColor = DiaryBrowseAccent,
-        tabStyle = DiaryBrowseTabStyle,
-    ) { page ->
+    DiaryPager(
+        repository = container.diaryRepository,
+        onWrite = { navController.navigateFromClick(Routes.DiaryQuick) },
+    ) { page, searchOpen, onCloseSearch ->
         when (page) {
             0 -> DiaryYearScreen(
+                onNewDiary = { year, month -> navController.navigateFromClick("diary/editor/new/$year/$month") },
                 repository = container.diaryRepository,
                 imageStorage = container.diaryImageStorage,
                 onOpenMonth = { year, month -> navController.navigateFromClick("diary/month/$year/$month") },
@@ -601,6 +586,8 @@ private fun DiaryHubScreen(container: AppContainer, navController: NavHostContro
                 showTopBar = false,
             )
             1 -> DiaryBrowseScreen(
+                searchOpen = searchOpen,
+                onCloseSearch = onCloseSearch,
                 repository = container.diaryRepository,
                 imageStorage = container.diaryImageStorage,
                 onOpenDiary = { id -> navController.navigateFromClick("diary/editor/$id") },
@@ -610,6 +597,8 @@ private fun DiaryHubScreen(container: AppContainer, navController: NavHostContro
             else -> DiaryYearSummaryScreen(
                 repository = container.diaryRepository,
                 stopWordPreferences = container.diaryStopWordPreferences,
+                imageStorage = container.diaryImageStorage,
+                onOpenMonth = { year, month -> navController.navigateFromClick("diary/month/$year/$month") },
                 onBack = navController::navigateUpFromClick,
                 showTopBar = false,
             )
@@ -619,23 +608,21 @@ private fun DiaryHubScreen(container: AppContainer, navController: NavHostContro
 
 @Composable
 private fun AccountingHubScreen(container: AppContainer, navController: NavHostController) {
-    FeatureHubScreen(
-        tabs = accountingHubTabs,
-        accentColor = AccountingArchiveAccent,
-        tabStyle = AccountingArchiveTabStyle,
-    ) { page ->
+    AccountingPager { page ->
         when (page) {
-            0 -> AccountingYearScreen(
-                paymentLink = { PaymentLink { navController.navigateFromClick("payments") } },
+            0 -> AccountingCalendarScreen(
                 repository = container.accountRepository,
-                onOpenMonth = { year, month ->
-                    navController.navigateFromClick("accounting/month/$year/$month")
+                onAddEntry = { date -> navController.openNewAccountEntry(date) },
+                onOpenEntry = { id -> navController.navigateFromClick("accounting/editor/$id") },
+                onOpenDay = { date ->
+                    navController.navigateFromClick("accounting/day/${date.year}/${date.monthValue}/${date.dayOfMonth}")
                 },
-                onBack = navController::navigateUpFromClick,
-                showTopBar = false,
+                onOpenArchive = { navController.navigateFromClick(Routes.AccountingArchive) },
+                onOpenPayments = { navController.navigateFromClick("payments") },
             )
             1 -> AccountingBrowseScreen(
                 repository = container.accountRepository,
+                onAddEntry = { navController.openNewAccountEntry() },
                 onOpenEntry = { id -> navController.navigateFromClick("accounting/editor/$id") },
                 onBack = navController::navigateUpFromClick,
                 showTopBar = false,
@@ -719,6 +706,18 @@ private fun androidx.navigation.NavBackStackEntry.localDateArguments(): LocalDat
     val month = arguments?.getString("month")?.toIntOrNull() ?: return null
     val day = arguments?.getString("day")?.toIntOrNull() ?: return null
     return runCatching { LocalDate.of(year, month, day) }.getOrNull()
+}
+
+internal fun NightlyAction.nightlyRoute(now: LocalDateTime = LocalDateTime.now()): String = when (this) {
+    NightlyAction.DIARY -> Routes.DiaryQuick
+    NightlyAction.ACCOUNT -> now.toLocalDate().newAccountRoute()
+    NightlyAction.SLEEP -> SleepDateRules.defaultQuickRecordDate(now).sleepEditorRoute()
+}
+
+private fun LocalDate.newAccountRoute() = "accounting/editor/new/$year/$monthValue/$dayOfMonth"
+
+private fun NavHostController.openNewAccountEntry(date: LocalDate = LocalDate.now()) {
+    navigateFromClick(date.newAccountRoute())
 }
 
 /**

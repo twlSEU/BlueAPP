@@ -28,6 +28,16 @@ private const val ACCOUNT_BROWSE_FILTER = """
     AND $ACCOUNT_BROWSE_KEYWORD_FILTER
 """
 
+private const val ACCOUNT_SUMMARY = """
+    SELECT
+        COALESCE(SUM(CASE WHEN type = 'INCOME' THEN amountInCents ELSE 0 END), 0) AS incomeInCents,
+        COALESCE(SUM(CASE WHEN type = 'EXPENSE' THEN amountInCents ELSE 0 END), 0) AS expenseInCents,
+        COUNT(*) AS entryCount,
+        COUNT(DISTINCT entryDate) AS recordDays,
+        COALESCE(MAX(CASE WHEN type = 'EXPENSE' THEN amountInCents ELSE 0 END), 0) AS largestExpenseInCents
+    FROM account_entries
+"""
+
 @Dao
 interface AccountDao {
     @Transaction
@@ -231,18 +241,10 @@ interface AccountDao {
         offset: Int,
     ): List<AccountEntryWithCategory>
 
-    @Query(
-        """
-        SELECT
-            COALESCE(SUM(CASE WHEN type = 'INCOME' THEN amountInCents ELSE 0 END), 0) AS incomeInCents,
-            COALESCE(SUM(CASE WHEN type = 'EXPENSE' THEN amountInCents ELSE 0 END), 0) AS expenseInCents,
-            COUNT(*) AS entryCount,
-            COUNT(DISTINCT entryDate) AS recordDays,
-            COALESCE(MAX(CASE WHEN type = 'EXPENSE' THEN amountInCents ELSE 0 END), 0) AS largestExpenseInCents
-        FROM account_entries
-        WHERE entryDate >= :startDate AND entryDate < :endDateExclusive
-        """,
-    )
+    @Query(ACCOUNT_SUMMARY)
+    fun observeAllTimeSummary(): Flow<AccountPeriodSummary>
+
+    @Query(ACCOUNT_SUMMARY + " WHERE entryDate >= :startDate AND entryDate < :endDateExclusive")
     fun observePeriodSummary(
         startDate: LocalDate,
         endDateExclusive: LocalDate,

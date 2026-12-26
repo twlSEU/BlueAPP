@@ -5,6 +5,22 @@ import org.junit.Test
 
 class PaymentPageTest {
     @Test
+    fun staleConnectionNeverOverridesSystemSettings() {
+        val active = PageServiceStatus.ACTIVE
+        assertEquals("系统未开启", PageServiceCheck(false, false, active).label)
+        assertEquals("系统状态不一致", PageServiceCheck(false, true, active).label)
+        assertEquals("已开启，未运行", PageServiceCheck(true, false, active).label)
+        assertEquals("等待服务连接", PageServiceCheck(true, true, PageServiceStatus.DISCONNECTED).label)
+        val states = listOf(true, false, null)
+        for (setting in states) for (listed in states) for (callback in PageServiceStatus.entries) {
+            val check = PageServiceCheck(setting, listed, callback)
+            val verified = setting == true && listed == true && callback == active
+            assertEquals(verified, check.connected)
+            assertEquals(verified, check.label == "已连接")
+        }
+    }
+
+    @Test
     fun systemBindingAloneNeverEnablesPageReading() {
         assertEquals(PageServiceStatus.REMINDERS_OFF, pageServiceStatus(false, false, true))
         assertEquals(PageServiceStatus.REMINDERS_OFF, pageServiceStatus(false, true, true))

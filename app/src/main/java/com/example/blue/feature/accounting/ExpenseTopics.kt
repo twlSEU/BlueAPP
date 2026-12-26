@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.example.blue.R
 import com.example.blue.core.util.AmountUtils
 import com.example.blue.data.local.dao.ExpenseTopicDao
 import com.example.blue.data.local.dao.TOPIC_PAGE_SIZE
@@ -146,39 +145,39 @@ internal fun rememberTopicState(dao: ExpenseTopicDao): TopicActions {
 @Composable
 internal fun TopicSummaryCard(dao: ExpenseTopicDao, actions: TopicActions) {
     val topics by remember(dao) { dao.observeTopics(4) }.collectAsStateWithLifecycle(emptyList())
-    RefinedCard(
+    YearSummaryCard(
         title = "专题账单",
-        subtitle = "按自选时段统计支出",
-        iconRes = R.drawable.ic_wallet,
+        supportingText = "按自选时段统计支出",
         headerAction = {
             TextButton(onClick = actions.add, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                Text("＋ 新增", color = RefinedBlue, maxLines = 1)
+                Text("＋ 新增", color = BrowseAccent, maxLines = 1, fontWeight = FontWeight.SemiBold)
             }
         },
     ) {
         if (topics.isEmpty()) {
-            Text("新建专题，单独查看一次旅行或出差的花费。", color = RefinedMuted,
+            Text("新建专题，单独查看一次旅行或出差的花费。", color = BrowseMuted,
                 style = MaterialTheme.typography.bodyMedium)
         }
-        topics.take(3).forEach { topic ->
-            key(topic.id) { TopicLink(dao, topic, actions.open) }
+        topics.take(3).forEachIndexed { index, topic ->
+            if (index > 0) HorizontalDivider(color = BrowseBorder)
+            key(topic.id) { TopicLink(dao, topic, actions.open, amountColor = BrowseText) }
         }
         if (topics.size > 3) {
             TextButton(onClick = actions.all, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-                Text("查看全部专题 ›")
+                Text("查看全部专题 ›", color = BrowseAccent)
             }
         }
     }
 }
 
 @Composable
-private fun TopicLink(dao: ExpenseTopicDao, topic: ExpenseTopic, open: (String) -> Unit) {
+private fun TopicLink(dao: ExpenseTopicDao, topic: ExpenseTopic, open: (String) -> Unit, amountColor: androidx.compose.ui.graphics.Color = RefinedCoral) {
     val totals by remember(dao, topic.id) { dao.totals(topic.id) }.collectAsStateWithLifecycle(null)
     Column(Modifier.fillMaxWidth().clickable { open(topic.id) }.padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(topic.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = RefinedInk, fontWeight = FontWeight.Medium)
-            Text(totals?.let { money(it.total) } ?: "…", color = RefinedCoral, fontWeight = FontWeight.SemiBold)
+            Text(totals?.let { money(it.total) } ?: "…", color = amountColor, fontWeight = FontWeight.SemiBold)
         }
         Spacer(Modifier.height(5.dp))
         Text(topic.interval(), style = MaterialTheme.typography.bodySmall, color = RefinedMuted)

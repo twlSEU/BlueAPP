@@ -47,11 +47,37 @@ internal data class CategoryChange(
     }
 }
 
+internal data class BrowseOptions(
+    val year: Int? = LocalDate.now().year,
+    val month: Int? = null,
+    val custom: ClosedRange<LocalDate>? = null,
+    val categoryId: String? = null,
+    val type: AccountType? = null,
+    val sortField: AccountBrowseSortField = AccountBrowseSortField.TIME,
+    val ascending: Boolean = false,
+) {
+    fun withType(value: AccountType?, categories: List<AccountCategoryEntity>): BrowseOptions {
+        val compatible = value == null || categories.any { it.id == categoryId && it.type == value }
+        return copy(type = value, categoryId = categoryId.takeIf { compatible })
+    }
+
+    fun filter(keyword: String): AccountBrowseFilter {
+        val range = when {
+            custom != null -> custom.start to custom.endInclusive.plusDays(1)
+            year == null -> null
+            month == null -> LocalDate.of(year, 1, 1) to LocalDate.of(year + 1, 1, 1)
+            else -> YearMonth.of(year, month).let { it.atDay(1) to it.plusMonths(1).atDay(1) }
+        }
+        return AccountBrowseFilter(range?.first, range?.second, categoryId, type, keyword)
+    }
+}
+
 internal data class AccountingBrowseUiState(
     val items: List<AccountEntryWithCategory> = emptyList(),
     val categories: List<AccountCategoryEntity> = emptyList(),
     val selectedYear: Int? = LocalDate.now().year,
     val selectedMonth: Int? = null,
+    val customRange: ClosedRange<LocalDate>? = null,
     val selectedCategoryId: String? = null,
     val selectedType: AccountType? = null,
     val searchText: String = "",
@@ -78,21 +104,10 @@ internal data class AccountingBrowseUiState(
         return CategoryChange(source, repositoryFilter(), totalCount)
     }
 
-    fun repositoryFilter(): AccountBrowseFilter {
-        val range = selectedYear?.let { year ->
-            selectedMonth?.let { month ->
-                val yearMonth = YearMonth.of(year, month)
-                yearMonth.atDay(1) to yearMonth.plusMonths(1).atDay(1)
-            } ?: (LocalDate.of(year, 1, 1) to LocalDate.of(year + 1, 1, 1))
-        }
-        return AccountBrowseFilter(
-            startDate = range?.first,
-            endDateExclusive = range?.second,
-            categoryId = selectedCategoryId,
-            type = selectedType,
-            keyword = appliedKeyword,
-        )
-    }
+    val options: BrowseOptions
+        get() = BrowseOptions(selectedYear, selectedMonth, customRange, selectedCategoryId, selectedType, sortField, ascending)
+
+    fun repositoryFilter(): AccountBrowseFilter = options.filter(appliedKeyword)
 
     val canLoadPrevious: Boolean
         get() = initialized && windowStartOffset > 0
@@ -195,55 +210,25 @@ internal class AccountingBrowseViewModel(
         }
     }
 
-    fun selectYear(year: Int?) {
-        if (_uiState.value.selectedYear == year) return
+    fun applyOptions(options: BrowseOptions) {
+        val current = _uiState.value
+        if (current.options == options) return
+        val keyword = current.searchText.trim()
+        val keepSelection = options.filter(keyword) == current.repositoryFilter()
+        searchJob?.cancel()
         _uiState.update {
             it.copy(
-                selectedYear = year,
-                selectedMonth = if (year == null) null else it.selectedMonth,
+                selectedYear = options.year,
+                selectedMonth = options.month,
+                customRange = options.custom,
+                selectedType = options.type,
+                selectedCategoryId = options.categoryId,
+                sortField = options.sortField,
+                ascending = options.ascending,
+                appliedKeyword = keyword,
             )
         }
-        reload()
-    }
-
-    fun moveYear(delta: Int) {
-        val todayYear = LocalDate.now().year
-        val current = _uiState.value.selectedYear ?: todayYear
-        selectYear((current + delta).coerceAtMost(todayYear))
-    }
-
-    fun selectMonth(month: Int?) {
-        if (_uiState.value.selectedYear == null || _uiState.value.selectedMonth == month) return
-        _uiState.update { it.copy(selectedMonth = month) }
-        reload()
-    }
-
-    fun selectType(type: AccountType?) {
-        if (_uiState.value.selectedType == type) return
-        _uiState.update { state ->
-            val selectedCategory = state.categories.firstOrNull { it.id == state.selectedCategoryId }
-            state.copy(
-                selectedType = type,
-                selectedCategoryId = if (type != null && selectedCategory?.type != type) null else state.selectedCategoryId,
-            )
-        }
-        reload()
-    }
-
-    fun selectCategory(categoryId: String?) {
-        if (_uiState.value.selectedCategoryId == categoryId) return
-        _uiState.update { state ->
-            val category = state.categories.firstOrNull { it.id == categoryId }
-            state.copy(
-                selectedCategoryId = categoryId,
-                selectedType = if (category != null && state.selectedType != null && state.selectedType != category.type) {
-                    null
-                } else {
-                    state.selectedType
-                },
-            )
-        }
-        reload()
+        reload(keepSelection)
     }
 
     fun updateSearchText(value: String) {
@@ -257,13 +242,6 @@ internal class AccountingBrowseViewModel(
                 reload()
             }
         }
-    }
-
-    fun selectSort(field: AccountBrowseSortField, ascending: Boolean) {
-        val current = _uiState.value
-        if (current.sortField == field && current.ascending == ascending) return
-        _uiState.update { it.copy(sortField = field, ascending = ascending) }
-        reload(keepSelection = true)
     }
 
     fun loadNext() {

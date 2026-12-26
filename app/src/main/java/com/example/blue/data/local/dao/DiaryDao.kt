@@ -16,8 +16,22 @@ import com.example.blue.data.repository.DiaryPeriodSummary
 import java.time.LocalDate
 import kotlinx.coroutines.flow.Flow
 
+private const val DIARY_FILTER = """
+    WHERE (:startDate IS NULL OR diaryDate >= :startDate)
+      AND (:endDateExclusive IS NULL OR diaryDate < :endDateExclusive)
+      AND (:keyword = '' OR instr(lower(content), lower(:keyword)) > 0)
+      AND (:mood IS NULL OR EXISTS (
+          SELECT 1 FROM diary_moods m WHERE m.diaryId = diaries.id AND m.mood = :mood
+      ) OR (diaries.mood = :mood AND NOT EXISTS (
+          SELECT 1 FROM diary_moods m WHERE m.diaryId = diaries.id
+      )))
+"""
+
 @Dao
 interface DiaryDao {
+    @Query("SELECT COUNT(*) FROM diaries")
+    fun observeDiaryCount(): Flow<Int>
+
     @Transaction
     @Query(
         """
@@ -49,21 +63,21 @@ interface DiaryDao {
     @Query(
         """
         SELECT COUNT(*) FROM diaries
-        WHERE (:startDate IS NULL OR diaryDate >= :startDate)
-          AND (:endDateExclusive IS NULL OR diaryDate < :endDateExclusive)
+        """ + DIARY_FILTER + """
         """,
     )
     suspend fun countDiaries(
         startDate: LocalDate?,
         endDateExclusive: LocalDate?,
+        keyword: String,
+        mood: Int?,
     ): Int
 
     @Transaction
     @Query(
         """
         SELECT * FROM diaries
-        WHERE (:startDate IS NULL OR diaryDate >= :startDate)
-          AND (:endDateExclusive IS NULL OR diaryDate < :endDateExclusive)
+        """ + DIARY_FILTER + """
         ORDER BY diaryDate, diaryTime, id
         LIMIT :limit OFFSET :offset
         """,
@@ -71,6 +85,8 @@ interface DiaryDao {
     suspend fun getDiaryPageAscending(
         startDate: LocalDate?,
         endDateExclusive: LocalDate?,
+        keyword: String,
+        mood: Int?,
         limit: Int,
         offset: Int,
     ): List<DiaryWithImages>
@@ -79,8 +95,7 @@ interface DiaryDao {
     @Query(
         """
         SELECT * FROM diaries
-        WHERE (:startDate IS NULL OR diaryDate >= :startDate)
-          AND (:endDateExclusive IS NULL OR diaryDate < :endDateExclusive)
+        """ + DIARY_FILTER + """
         ORDER BY diaryDate DESC, diaryTime DESC, id DESC
         LIMIT :limit OFFSET :offset
         """,
@@ -88,6 +103,8 @@ interface DiaryDao {
     suspend fun getDiaryPageDescending(
         startDate: LocalDate?,
         endDateExclusive: LocalDate?,
+        keyword: String,
+        mood: Int?,
         limit: Int,
         offset: Int,
     ): List<DiaryWithImages>

@@ -1,23 +1,39 @@
 package com.example.blue
 
+import android.Manifest
 import android.content.Intent
-import com.example.blue.feature.payment.PAYMENT_ACTION
-import com.example.blue.feature.payment.TEST_ID
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.receiveAsFlow
-import java.util.UUID
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.edit
+import com.example.blue.feature.payment.PAYMENT_ACTION
+import com.example.blue.feature.payment.TEST_ID
+import com.example.blue.feature.reminder.NightlyAction
+import com.example.blue.feature.reminder.nightlyPrefs
+import com.example.blue.feature.reminder.syncNightlyReminder
 import com.example.blue.ui.theme.BlueTheme
+import java.util.UUID
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.receiveAsFlow
 
 class MainActivity : ComponentActivity() {
+    private val nightlyRequests = Channel<NightlyAction>(Channel.BUFFERED)
+    private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) syncNightlyReminder()
+    }
     private val paymentRequests = Channel<String>(Channel.BUFFERED)
 
     private fun handleReminder(intent: Intent) {
+        NightlyAction.entries.firstOrNull { it.action == intent.action }?.let {
+            nightlyRequests.trySend(it)
+            return
+        }
         if (intent.action != PAYMENT_ACTION) return
         val id = intent.data?.lastPathSegment ?: return
         if (id == TEST_ID || runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)) {
@@ -28,6 +44,11 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleReminder(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        syncNightlyReminder()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,10 +65,18 @@ class MainActivity : ComponentActivity() {
         )
         if (savedInstanceState == null) handleReminder(intent)
         val requests = paymentRequests.receiveAsFlow()
+        val nightly = nightlyRequests.receiveAsFlow()
         setContent {
             BlueTheme {
-                LifeRecordApp(paymentRequests = requests)
+                LifeRecordApp(paymentRequests = requests, nightlyRequests = nightly)
             }
+        }
+        if (Build.VERSION.SDK_INT >= 33 && intent.action == Intent.ACTION_MAIN &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            !nightlyPrefs().getBoolean("requestedNotifications", false)
+        ) {
+            nightlyPrefs().edit { putBoolean("requestedNotifications", true) }
+            notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 }

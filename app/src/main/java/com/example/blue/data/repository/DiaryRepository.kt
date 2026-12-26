@@ -15,6 +15,8 @@ enum class DiaryBrowseOrder {
 data class DiaryBrowseFilter(
     val startDate: LocalDate? = null,
     val endDateExclusive: LocalDate? = null,
+    val keyword: String = "",
+    val mood: Int? = null,
 )
 
 data class DiaryPeriodSummary(
@@ -59,6 +61,8 @@ interface DiaryRepository {
     fun observeDiary(id: String): Flow<DiaryWithImages?>
 
     suspend fun findLatestDiaryOnDate(date: LocalDate): DiaryWithImages?
+
+    fun observeDiaryCount(): Flow<Int>
 
     suspend fun countDiaries(filter: DiaryBrowseFilter = DiaryBrowseFilter()): Int
 

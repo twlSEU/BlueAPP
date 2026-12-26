@@ -33,9 +33,11 @@ class OfflineDiaryRepository(
     override suspend fun findLatestDiaryOnDate(date: LocalDate): DiaryWithImages? =
         diaryDao.getLatestDiaryOnDate(date)
 
+    override fun observeDiaryCount(): Flow<Int> = diaryDao.observeDiaryCount()
+
     override suspend fun countDiaries(filter: DiaryBrowseFilter): Int {
         validateFilter(filter)
-        return diaryDao.countDiaries(filter.startDate, filter.endDateExclusive)
+        return diaryDao.countDiaries(filter.startDate, filter.endDateExclusive, filter.keyword.trim(), filter.mood)
     }
 
     override suspend fun loadDiaryPage(
@@ -50,12 +52,16 @@ class OfflineDiaryRepository(
             DiaryBrowseOrder.ASCENDING -> diaryDao.getDiaryPageAscending(
                 startDate = filter.startDate,
                 endDateExclusive = filter.endDateExclusive,
+                keyword = filter.keyword.trim(),
+                mood = filter.mood,
                 limit = limit,
                 offset = offset,
             )
             DiaryBrowseOrder.DESCENDING -> diaryDao.getDiaryPageDescending(
                 startDate = filter.startDate,
                 endDateExclusive = filter.endDateExclusive,
+                keyword = filter.keyword.trim(),
+                mood = filter.mood,
                 limit = limit,
                 offset = offset,
             )
