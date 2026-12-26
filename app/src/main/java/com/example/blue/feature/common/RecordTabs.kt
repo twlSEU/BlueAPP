@@ -22,11 +22,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.blue.R
 
-private val recordTabs = listOf(
-    "年月" to R.drawable.ic_calendar,
-    "浏览" to R.drawable.ic_browse_list,
-    "总结" to R.drawable.ic_browse_chart,
-)
+private val archiveTab = "年月" to R.drawable.ic_calendar
+private val summaryTab = "总结" to R.drawable.ic_browse_chart
+private val recordTabs = listOf(archiveTab, "浏览" to R.drawable.ic_browse_list, summaryTab)
+private val archiveAndSummary = listOf(archiveTab, summaryTab)
 
 @Composable
 internal fun RecordTabs(
@@ -34,15 +33,17 @@ internal fun RecordTabs(
     accent: Color,
     muted: Color,
     highlight: Color,
+    showBrowse: Boolean = true,
     onSelect: (Int) -> Unit,
 ) {
+    val tabs = if (showBrowse) recordTabs else archiveAndSummary
     Row(
         Modifier.widthIn(max = 600.dp).fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
             .dropShadow(CircleShape, Shadow(18.dp, color = Color(0x1484A7CF), offset = DpOffset(0.dp, 5.dp)))
             .background(Color(0xF5F7FBFF), CircleShape).border(1.dp, Color.White, CircleShape)
             .selectableGroup().padding(vertical = 6.dp),
     ) {
-        recordTabs.forEachIndexed { index, (label, icon) ->
+        tabs.forEachIndexed { index, (label, icon) ->
             val selected = index == selectedPage
             val tint = if (selected) accent else muted
             Box(

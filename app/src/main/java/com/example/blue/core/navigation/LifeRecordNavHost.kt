@@ -63,7 +63,6 @@ import com.example.blue.feature.accounting.AccountingYearSummaryScreen
 import com.example.blue.feature.accounting.CategoryScreen
 import com.example.blue.feature.backup.BackupAction
 import com.example.blue.feature.backup.BackupActionHost
-import com.example.blue.feature.common.FeatureHubScreen
 import com.example.blue.feature.diary.DiaryBrowseScreen
 import com.example.blue.feature.diary.DiaryPager
 import com.example.blue.feature.diary.DiaryEditorScreen
@@ -78,12 +77,10 @@ import com.example.blue.feature.records.RecordDetailScreen
 import com.example.blue.feature.records.RecordTypeEditorScreen
 import com.example.blue.feature.records.NumericRecordEditorScreen
 import com.example.blue.data.repository.HomeMetricsSnapshot
-import com.example.blue.feature.sleep.SleepArchiveAccent
 import com.example.blue.feature.sleep.SleepArchiveMonthScreen
-import com.example.blue.feature.sleep.SleepArchiveTabStyle
 import com.example.blue.feature.sleep.SleepArchiveYearScreen
 import com.example.blue.feature.sleep.SleepEditorScreen
-import com.example.blue.feature.sleep.SleepHubTabs
+import com.example.blue.feature.sleep.SleepPager
 import com.example.blue.feature.sleep.SleepSummaryScreen
 import com.example.blue.feature.sleep.SleepTimeEstimator
 import com.example.blue.feature.time.LifeTraceScreen
@@ -306,6 +303,7 @@ fun LifeRecordNavHost(
                 }
                 DiaryMonthScreen(
                     repository = container.diaryRepository,
+                    imageStorage = container.diaryImageStorage,
                     year = year,
                     month = month,
                     onOpenDiary = { id -> navController.navigateFromClick("diary/editor/$id") },
@@ -638,14 +636,13 @@ private fun AccountingHubScreen(container: AppContainer, navController: NavHostC
 
 @Composable
 private fun SleepHubScreen(container: AppContainer, navController: NavHostController) {
-    FeatureHubScreen(
-        tabs = SleepHubTabs,
-        accentColor = SleepArchiveAccent,
-        tabStyle = SleepArchiveTabStyle,
-    ) { page ->
+    SleepPager { page ->
         when (page) {
             0 -> SleepArchiveYearScreen(
                 repository = container.sleepRepository,
+                onAdd = {
+                    navController.navigateFromClick(SleepDateRules.defaultQuickRecordDate(LocalDateTime.now()).sleepEditorRoute())
+                },
                 onOpenMonth = { year, month ->
                     navController.navigateFromClick("sleep/archive/month/$year/$month")
                 },

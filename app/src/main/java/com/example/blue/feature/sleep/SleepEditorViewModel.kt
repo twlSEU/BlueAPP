@@ -38,7 +38,6 @@ data class SleepEditorUiState(
 sealed interface SleepEditorEvent {
     data class Message(val text: String, val isError: Boolean) : SleepEditorEvent
     data object Saved : SleepEditorEvent
-    data object Deleted : SleepEditorEvent
 }
 
 class SleepEditorViewModel(
@@ -186,15 +185,6 @@ class SleepEditorViewModel(
         }
     }
 
-    fun delete() {
-        val record = _uiState.value.existingRecord ?: return
-        viewModelScope.launch {
-            runCatching { repository.deleteRecord(record.id) }
-                .onSuccess { eventChannel.send(SleepEditorEvent.Deleted) }
-                .onFailure { eventChannel.send(SleepEditorEvent.Message(it.message ?: "删除失败", true)) }
-        }
-    }
-
     private fun load(date: LocalDate, attemptEstimateWhenEmpty: Boolean) {
         loadJob?.cancel()
         _uiState.value = SleepEditorUiState(recordDate = date, isLoading = true)
@@ -236,7 +226,7 @@ class SleepEditorViewModel(
 
     companion object {
         private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm")
-        private const val MAX_NOTE_LENGTH = 1000
+        internal const val MAX_NOTE_LENGTH = 1000
 
         fun factory(
             repository: SleepRepository,

@@ -42,7 +42,6 @@ internal fun DiaryEditorLayout(
     snackbarHostState: SnackbarHostState,
     onBack: () -> Unit,
     onSave: () -> Unit,
-    onDelete: () -> Unit,
     date: LocalDate,
     time: String,
     onDate: () -> Unit,
@@ -173,11 +172,6 @@ internal fun DiaryEditorLayout(
                             }
                         }
                     }
-                    if (editing) item {
-                        TextButton(onDelete, Modifier.padding(top = 18.dp), enabled = enabled) {
-                            Text("删除日记", color = Color(0xFFD65362))
-                        }
-                    }
                 }
             }
         }
@@ -265,7 +259,7 @@ private fun DiaryMoodSheet(selected: Set<Int>, onDismiss: () -> Unit, onDone: (S
 @Composable
 private fun DiaryEditorScreenPreview() {
     DiaryEditorLayout(
-        false, false, false, remember { SnackbarHostState() }, {}, {}, {}, LocalDate.of(2026, 12, 26),
+        false, false, false, remember { SnackbarHostState() }, {}, {}, LocalDate.of(2026, 12, 26),
         "18:29", {}, {}, setOf(DiaryMoodIds.CALM, DiaryMoodIds.PLEASANT), {},
         "傍晚沿着湖走了一圈，天快黑了，湖面还留着一点橙色。", {}, emptyList(),
         DiaryImageStorage(LocalContext.current), {}, {}, {},

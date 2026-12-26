@@ -78,7 +78,7 @@ internal fun DiaryBrowsePreviewContent() {
                 item { DiaryBrowseControls(state, onDateChange = { _, _, _ -> }, onOrderChange = {}) }
                 item { DiaryBrowseMonth(java.time.YearMonth.of(2026, 9), true) {} }
                 items(BrowsePreviewDiaries, key = { it.diary.id }) { diary ->
-                    DiaryTimelineEntry(diary, imageStorage, {}, { _, _ -> }, {})
+                    DiaryTimelineEntry(diary, imageStorage, {}, { _, _ -> }, {}, {})
                 }
             }
         }

@@ -11,12 +11,14 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.blue.core.database.AppDatabase
@@ -58,16 +60,61 @@ class DiaryScreensTest {
         compose.setContent {
             BlueTheme(darkTheme = false) {
                 Column(Modifier.width(300.dp)) {
-                    DiaryTimelineEntry(diary, storage, {}, { _, _ -> }, {})
+                    DiaryTimelineEntry(diary, storage, {}, { _, _ -> }, {}, {})
                 }
             }
         }
-        val time = compose.onNodeWithText("12:00").getUnclippedBoundsInRoot()
-        val body = compose.onNodeWithText("散步").getUnclippedBoundsInRoot()
+        val time = compose.onNodeWithText("12:00", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val body = compose.onNodeWithText("散步", useUnmergedTree = true).getUnclippedBoundsInRoot()
         moodOptions.forEach { mood ->
-            val chip = compose.onNodeWithText(mood.label).assertIsDisplayed().getUnclippedBoundsInRoot()
+            val chip = compose.onNodeWithText(mood.label, useUnmergedTree = true).assertIsDisplayed().getUnclippedBoundsInRoot()
             assertTrue(chip.top >= time.bottom && chip.bottom <= body.top)
         }
+    }
+
+    @Test
+    fun longPressCanBeCancelledInTimelineAndConfirmedInCardView() {
+        runBlocking {
+            repository.saveDiary(DiaryEntity("a", today, LocalTime.NOON, "午间散步", 1L, 1L), emptyList(), emptySet())
+            repository.saveDiary(DiaryEntity("b", today, LocalTime.MIDNIGHT, "清晨日记", 1L, 1L), emptyList(), emptySet())
+        }
+        var opened: String? = null
+        compose.setContent {
+            BlueTheme(darkTheme = false) {
+                DiaryBrowseScreen(repository, storage, { opened = it }, {})
+            }
+        }
+        awaitText("午间散步")
+        compose.onNodeWithText("午间散步", useUnmergedTree = true).performTouchInput { longClick() }
+        compose.onNodeWithText("删除这篇日记？").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        assertEquals(2, runBlocking { repository.countDiaries() })
+        compose.onNodeWithContentDescription("卡片视图").performClick()
+        compose.onNodeWithText("午间散步", useUnmergedTree = true).performTouchInput { longClick() }
+        compose.onNodeWithText("删除").performClick()
+        compose.waitUntil(5000) { compose.onAllNodesWithText("午间散步").fetchSemanticsNodes().isEmpty() }
+        assertEquals(null, opened)
+        assertEquals(1, runBlocking { repository.countDiaries() })
+        compose.onNodeWithText("清晨日记").performClick()
+        assertEquals("b", opened)
+    }
+
+    @Test
+    fun longPressInMonthDetailDeletesOnlyAfterConfirmation() {
+        runBlocking {
+            repository.saveDiary(DiaryEntity("a", today, LocalTime.NOON, "月末日记", 1L, 1L), emptyList(), emptySet())
+        }
+        compose.setContent {
+            BlueTheme(darkTheme = false) {
+                DiaryMonthScreen(repository, storage, today.year, today.monthValue, {}, {}, {})
+            }
+        }
+        awaitText("月末日记")
+        compose.onNodeWithText("月末日记").performScrollTo().performTouchInput { longClick() }
+        assertEquals(1, runBlocking { repository.countDiaries() })
+        compose.onNodeWithText("删除").performClick()
+        awaitText("这个月还没有日记。")
+        assertEquals(0, runBlocking { repository.countDiaries() })
     }
 
     @Test

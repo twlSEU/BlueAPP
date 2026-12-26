@@ -79,7 +79,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -299,7 +298,7 @@ class DiaryBrowseViewModel(
         }
     }
 
-    private fun reloadCurrentWindow() {
+    fun reloadCurrentWindow() {
         refreshJob?.cancel()
         refreshJob = viewModelScope.launch {
             val snapshot = _uiState.value
@@ -450,6 +449,7 @@ fun DiaryBrowseScreen(
     val state by browseViewModel.uiState.collectAsStateWithLifecycle()
     val listState = rememberLazyListState()
     var preview by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
+    var pendingDelete by remember { mutableStateOf<DiaryWithImages?>(null) }
     var timeline by rememberSaveable { mutableStateOf(true) }
     val queryKey = state.filter to state.order
     var retainedQueryKey by remember { mutableStateOf(queryKey) }
@@ -538,14 +538,15 @@ fun DiaryBrowseScreen(
                             DiaryBrowseMonth(month, timeline) { timeline = it }
                         }
                         val onOpen = { onOpenDiary(diary.diary.id) }
+                        val onDelete = { pendingDelete = diary }
                         val onPreview: (List<String>, Int) -> Unit = { paths, photo -> preview = paths to photo }
                         if (timeline) {
-                            DiaryTimelineEntry(diary, imageStorage, onOpen, onPreview) {
+                            DiaryTimelineEntry(diary, imageStorage, onOpen, onPreview, onDelete) {
                                 val date = diary.diary.diaryDate
                                 browseViewModel.applyDateFilter(date.year, date.monthValue, date.dayOfMonth)
                             }
                         } else {
-                            DiaryBrowseCard(diary, imageStorage, onOpen, onPreview, Modifier.padding(vertical = 6.dp))
+                            DiaryBrowseCard(diary, imageStorage, onOpen, onPreview, onDelete, Modifier.padding(vertical = 6.dp))
                         }
                     }
                     if (state.isLoadingNext) item { DiaryInlineLoading("正在载入更多日记…") }
@@ -557,6 +558,13 @@ fun DiaryBrowseScreen(
         }
     }
 
+    pendingDelete?.let { diary ->
+        DiaryDeleteDialog(
+            diary, repository, imageStorage,
+            onDismiss = { pendingDelete = null },
+            onDeleted = browseViewModel::reloadCurrentWindow,
+        )
+    }
     preview?.let { (paths, index) ->
         DiaryStoredImagePreviewDialog(
             paths = paths,
@@ -846,6 +854,7 @@ internal fun DiaryTimelineEntry(
     imageStorage: DiaryImageStorage,
     onOpen: () -> Unit,
     onPreview: (List<String>, Int) -> Unit,
+    onDelete: () -> Unit,
     onSameDate: () -> Unit,
 ) {
     val entry = diary.diary
@@ -853,8 +862,8 @@ internal fun DiaryTimelineEntry(
     var expanded by rememberSaveable(entry.id) { mutableStateOf(false) }
     var overflow by remember(entry.content) { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().diaryTimeline(51.dp, 33.dp).padding(top = 15.dp)) {
-        Column(Modifier.width(69.dp).padding(start = 3.dp).clickable(onClick = onSameDate)) {
+    Row(Modifier.fillMaxWidth().diaryTimeline(51.dp, 33.dp).diaryActions(onOpen, onDelete).padding(top = 15.dp)) {
+        Column(Modifier.width(69.dp).padding(start = 3.dp).diaryActions(onSameDate, onDelete, "只看当天")) {
             Text(entry.diaryDate.dayOfMonth.toString().padStart(2, '0'),
                 fontSize = 26.sp, lineHeight = 32.sp, color = DiaryInk, fontWeight = FontWeight.Bold)
             Text("周" + entry.diaryDate.chineseWeekday().last(), color = DiaryMuted, fontSize = 13.sp)
@@ -882,13 +891,13 @@ internal fun DiaryTimelineEntry(
                 }
             }
             if (entry.content.isNotBlank()) {
-                Text(entry.content, Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(vertical = 7.dp),
+                Text(entry.content, Modifier.fillMaxWidth().padding(vertical = 7.dp),
                     fontSize = 15.sp, lineHeight = 24.sp, color = BrowseBody,
                     maxLines = if (expanded) Int.MAX_VALUE else 5, overflow = TextOverflow.Ellipsis,
                     onTextLayout = { if (!expanded) overflow = it.hasVisualOverflow })
             }
             if (diary.images.isNotEmpty()) {
-                DiaryPhotos(diary, imageStorage, onPreview, Modifier.padding(vertical = 8.dp))
+                DiaryPhotos(diary, imageStorage, onPreview, onDelete, Modifier.padding(vertical = 8.dp))
             }
             Row(Modifier.fillMaxWidth().padding(bottom = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("${entry.content.countDiaryCharacters()} 字", Modifier.weight(1f), fontSize = 12.sp, color = DiaryMuted)
@@ -896,7 +905,7 @@ internal fun DiaryTimelineEntry(
                     Text(if (expanded) "收起" else "展开", Modifier.clickable { expanded = !expanded }
                         .padding(horizontal = 12.dp, vertical = 9.dp), color = DiaryMuted, fontSize = 13.sp)
                 }
-                Row(Modifier.clickable(onClick = onOpen).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(painterResource(R.drawable.ic_home_edit), null, Modifier.size(16.dp), DiaryBlue)
                     Text("  编辑", color = DiaryBlue, fontSize = 13.sp)
                 }
@@ -911,6 +920,7 @@ private fun DiaryPhotos(
     diary: DiaryWithImages,
     imageStorage: DiaryImageStorage,
     onPreview: (List<String>, Int) -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier,
 ) {
     val sortedImages = remember(diary.images) { diary.images.sortedBy { it.sortOrder } }
@@ -942,6 +952,7 @@ private fun DiaryPhotos(
                     photoNumber = index + 1,
                     contentDescription = "${diary.diary.diaryDate} 的第 ${index + 1} 张日记照片",
                     onClick = { onPreview(paths, index) },
+                    onDelete = onDelete,
                 )
             }
         }
@@ -954,6 +965,7 @@ internal fun DiaryBrowseCard(
     imageStorage: DiaryImageStorage,
     onOpenDiary: () -> Unit,
     onPreview: (List<String>, Int) -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val entry = diary.diary
@@ -966,7 +978,7 @@ internal fun DiaryBrowseCard(
         modifier = modifier.fillMaxWidth().dropShadow(
             shape = BrowseCardShape,
             shadow = Shadow(radius = 20.dp, color = Color(0xFF7497C5).copy(alpha = 0.08f), offset = DpOffset(0.dp, 6.dp)),
-        ),
+        ).clip(BrowseCardShape).diaryActions(onOpenDiary, onDelete),
         shape = BrowseCardShape,
         colors = CardDefaults.cardColors(containerColor = BrowseSurface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
@@ -977,7 +989,7 @@ internal fun DiaryBrowseCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Column(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenDiary).padding(horizontal = 20.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
                 Text(dateLabel, fontSize = 22.sp, lineHeight = 30.sp, fontWeight = FontWeight.Bold, color = BrowseTitle)
@@ -988,14 +1000,14 @@ internal fun DiaryBrowseCard(
             HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = BrowseBorder)
             Text(
                 text = entry.content.ifBlank { "这是一篇照片日记" },
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenDiary).padding(horizontal = 20.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 fontSize = 16.sp,
                 lineHeight = 24.sp,
                 letterSpacing = 0.sp,
                 color = BrowseBody,
             )
             if (diary.images.isNotEmpty()) {
-                DiaryPhotos(diary, imageStorage, onPreview, Modifier.padding(horizontal = 20.dp))
+                DiaryPhotos(diary, imageStorage, onPreview, onDelete, Modifier.padding(horizontal = 20.dp))
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
@@ -1010,7 +1022,7 @@ internal fun DiaryBrowseCard(
                     color = BrowseMuted,
                 )
                 Row(
-                    modifier = Modifier.heightIn(min = 32.dp).clickable(role = Role.Button, onClick = onOpenDiary),
+                    modifier = Modifier.heightIn(min = 32.dp),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -1035,9 +1047,11 @@ private fun DiaryThumbnail(
     photoNumber: Int,
     contentDescription: String,
     onClick: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
-    val thumbnailModifier = Modifier.size(size).clip(RoundedCornerShape(14.dp)).clickable(onClick = onClick)
+    val thumbnailModifier = Modifier.size(size).clip(RoundedCornerShape(14.dp))
+        .diaryActions(onClick, onDelete, "预览照片")
     if (LocalInspectionMode.current) {
         val tint = listOf(Color(0xFFD8E9FA), Color(0xFFEDE2D5), Color(0xFFD5EAE6))[(photoNumber - 1) % 3]
         Box(

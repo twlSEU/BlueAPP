@@ -115,7 +115,6 @@ import com.example.blue.feature.common.AppAnimatedFloatingAction
 import com.example.blue.feature.common.AppBackButton
 import com.example.blue.feature.common.AppDatePickerDialog
 import com.example.blue.feature.common.AppTimePickerDialog
-import com.example.blue.feature.common.DeleteConfirmationDialog
 import com.example.blue.feature.common.appScaffoldContentWindowInsets
 import com.example.blue.ui.theme.BlueTheme
 import java.io.File
@@ -283,6 +282,7 @@ private fun DiaryYearTopBar(onBack: () -> Unit) {
 @Composable
 fun DiaryMonthScreen(
     repository: DiaryRepository,
+    imageStorage: DiaryImageStorage,
     year: Int,
     month: Int,
     onOpenDiary: (String) -> Unit,
@@ -311,6 +311,7 @@ fun DiaryMonthScreen(
         ),
     )
     val moods by moodFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    var pendingDelete by remember(yearMonth) { mutableStateOf<DiaryWithImages?>(null) }
 
     DiaryMonthContent(
         yearMonth = yearMonth,
@@ -318,10 +319,14 @@ fun DiaryMonthScreen(
         summary = summary,
         moods = moods,
         onOpenDiary = onOpenDiary,
+        onDeleteDiary = { pendingDelete = it },
         onCreateDiary = onCreateDiary,
         onBack = onBack,
         onCreateDiaryForDate = onCreateDiaryForDate,
     )
+    pendingDelete?.let { diary ->
+        DiaryDeleteDialog(diary, repository, imageStorage, onDismiss = { pendingDelete = null })
+    }
 }
 
 @Composable
@@ -334,6 +339,7 @@ private fun DiaryMonthContent(
     onCreateDiary: () -> Unit,
     onBack: () -> Unit,
     onCreateDiaryForDate: (LocalDate) -> Unit,
+    onDeleteDiary: (DiaryWithImages) -> Unit = {},
 ) {
     val diariesByDate = remember(diaries) { diaries?.groupBy { it.diary.diaryDate } }
     val recordedDates = remember(diariesByDate) { diariesByDate?.keys?.sortedDescending() }
@@ -382,6 +388,7 @@ private fun DiaryMonthContent(
                                 date = date,
                                 diaries = diariesByDate?.get(date).orEmpty(),
                                 onOpenDiary = onOpenDiary,
+                                onDeleteDiary = onDeleteDiary,
                                 onCreateDiary = { onCreateDiaryForDate(date) },
                                 modifier = Modifier.animateItem(
                                     fadeInSpec = tween(180),
@@ -502,7 +509,6 @@ fun DiaryEditorScreen(
     var saving by remember { mutableStateOf(false) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
-    var deleteConfirmation by remember { mutableStateOf(false) }
     var photoRemovalTarget by remember { mutableStateOf<PhotoReference?>(null) }
     var previewIndex by remember { mutableStateOf<Int?>(null) }
 
@@ -605,7 +611,6 @@ fun DiaryEditorScreen(
         snackbarHostState = snackbarHostState,
         onBack = onBack,
         onSave = ::saveDiary,
-        onDelete = { deleteConfirmation = true },
         date = dateText.toLocalDateOrNull() ?: LocalDate.now(),
         time = timeText,
         onDate = { showDatePicker = true },
@@ -648,22 +653,6 @@ fun DiaryEditorScreen(
             },
         )
     }
-    if (deleteConfirmation) {
-        DeleteConfirmationDialog(
-            title = "删除这篇日记？",
-            message = "删除后将无法恢复，请确认是否继续。",
-            onDismiss = { deleteConfirmation = false },
-            onConfirm = {
-                scope.launch {
-                    val paths = repository.deleteDiary(requireNotNull(diaryId))
-                    for (path in paths) {
-                        imageStorage.delete(path)
-                    }
-                    onSaved()
-                }
-            },
-        )
-    }
     photoRemovalTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { photoRemovalTarget = null },
@@ -689,16 +678,15 @@ fun DiaryEditorScreen(
 }
 
 @Composable
-private fun DiaryRow(diary: DiaryWithImages, onClick: () -> Unit) {
+private fun DiaryRow(diary: DiaryWithImages, onClick: () -> Unit, onDelete: () -> Unit) {
     val entry = diary.diary
     val wordCount = remember(entry.content) { entry.content.count { !it.isWhitespace() } }
     val firstImage = remember(diary.images) { diary.images.minByOrNull { it.sortOrder } }
     Card(
-        onClick = onClick,
         modifier = Modifier.fillMaxWidth().dropShadow(
             shape = DiaryMonthShape,
             shadow = Shadow(radius = 18.dp, color = DiaryMonthShadow, offset = DpOffset(0.dp, 7.dp)),
-        ),
+        ).clip(DiaryMonthShape).diaryActions(onClick, onDelete),
         shape = DiaryMonthShape,
         colors = CardDefaults.cardColors(containerColor = DiaryMonthSurface),
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.7f)),
@@ -996,6 +984,7 @@ private fun DiaryDaySection(
     date: LocalDate,
     diaries: List<DiaryWithImages>,
     onOpenDiary: (String) -> Unit,
+    onDeleteDiary: (DiaryWithImages) -> Unit,
     onCreateDiary: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1039,7 +1028,7 @@ private fun DiaryDaySection(
         } else {
             diaries.forEach { diary ->
                 key(diary.diary.id) {
-                    DiaryRow(diary = diary, onClick = { onOpenDiary(diary.diary.id) })
+                    DiaryRow(diary, onClick = { onOpenDiary(diary.diary.id) }, onDelete = { onDeleteDiary(diary) })
                 }
             }
         }

@@ -23,7 +23,7 @@ import kotlinx.coroutines.flow.stateIn
 
 enum class SleepSummaryMode { MONTH, YEAR }
 
-data class SleepMonthStatistics(
+data class SleepStatistics(
     val recordedDays: Int = 0,
     val averageBedtime: LocalTime? = null,
     val earliestBedtime: LocalTime? = null,
@@ -38,7 +38,7 @@ sealed interface SleepSummaryUiState {
         val selectedMonth: YearMonth,
         val selectedYear: Int,
         val records: List<SleepRecordEntity>,
-        val monthStatistics: SleepMonthStatistics,
+        val statistics: SleepStatistics,
     ) : SleepSummaryUiState
     data class Error(val message: String) : SleepSummaryUiState
 }
@@ -92,31 +92,13 @@ class SleepSummaryViewModel(
         }
     }
 
-    fun previousPeriod() {
-        val current = query.value
-        query.value = when (current.mode) {
-            SleepSummaryMode.MONTH -> {
-                val month = current.selectedMonth.minusMonths(1)
-                current.copy(selectedMonth = month, selectedYear = month.year)
-            }
-            SleepSummaryMode.YEAR -> current.copy(selectedYear = current.selectedYear - 1)
-        }
-    }
-
-    fun nextPeriod() {
-        val current = query.value
-        query.value = when (current.mode) {
-            SleepSummaryMode.MONTH -> {
-                val month = current.selectedMonth.plusMonths(1).coerceAtMost(currentMonth)
-                current.copy(selectedMonth = month, selectedYear = month.year)
-            }
-            SleepSummaryMode.YEAR -> current.copy(
-                selectedYear = (current.selectedYear + 1).coerceAtMost(currentYear),
-            )
-        }
+    fun openYear(year: Int) {
+        if (year > currentYear) return
+        query.value = query.value.copy(mode = SleepSummaryMode.YEAR, selectedYear = year)
     }
 
     fun openMonth(yearMonth: YearMonth) {
+        if (yearMonth > currentMonth) return
         query.value = query.value.copy(
             mode = SleepSummaryMode.MONTH,
             selectedMonth = yearMonth,
@@ -140,11 +122,7 @@ class SleepSummaryViewModel(
                     selectedMonth = query.selectedMonth,
                     selectedYear = query.selectedYear,
                     records = items,
-                    monthStatistics = if (query.mode == SleepSummaryMode.MONTH) {
-                        items.toMonthStatistics()
-                    } else {
-                        SleepMonthStatistics()
-                    },
+                    statistics = items.sleepStatistics(),
                 )
             }
             .onStart { emit(SleepSummaryUiState.Loading) }
@@ -161,10 +139,10 @@ class SleepSummaryViewModel(
     }
 }
 
-private fun List<SleepRecordEntity>.toMonthStatistics(): SleepMonthStatistics {
+internal fun List<SleepRecordEntity>.sleepStatistics(): SleepStatistics {
     val times = map { it.sleepDateTime.toLocalTime() }
     val sorted = times.sortedBy(SleepDateRules::continuousMinutes)
-    return SleepMonthStatistics(
+    return SleepStatistics(
         recordedDays = map { it.recordDate }.distinct().size,
         averageBedtime = SleepDateRules.averageBedtime(times),
         earliestBedtime = sorted.firstOrNull(),
@@ -172,5 +150,3 @@ private fun List<SleepRecordEntity>.toMonthStatistics(): SleepMonthStatistics {
         lateNightDays = times.count(SleepDateRules::isLateNight),
     )
 }
-
-private fun YearMonth.coerceAtMost(maximum: YearMonth): YearMonth = if (this > maximum) maximum else this

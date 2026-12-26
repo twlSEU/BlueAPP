@@ -1,43 +1,33 @@
 package com.example.blue.feature.sleep
 
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -49,37 +39,10 @@ import com.example.blue.core.util.SleepDateRules
 import com.example.blue.data.local.entity.SleepRecordEntity
 import com.example.blue.data.local.entity.SleepSource
 import com.example.blue.data.repository.SleepRepository
-import com.example.blue.feature.common.FeatureHubScreen
-import com.example.blue.feature.common.RefinedBackground
-import com.example.blue.feature.common.RefinedCard
-import com.example.blue.feature.common.RefinedInk
-import com.example.blue.feature.common.RefinedMetric
-import com.example.blue.feature.common.RefinedMuted
-import com.example.blue.feature.common.RefinedPeriodSelector
-import com.example.blue.feature.common.RefinedSegmentedControl
-import com.example.blue.feature.common.RefinedTopBar
-import com.example.blue.feature.common.RefinedViolet
-import com.example.blue.feature.common.appScaffoldContentWindowInsets
 import com.example.blue.ui.theme.BlueTheme
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
-import java.time.format.DateTimeFormatter
-
-private val SleepCalendarBackground = RefinedBackground
-private val SleepCalendarText = RefinedInk
-private val SleepCalendarMuted = RefinedMuted
-private val SleepCalendarAccent = RefinedViolet
-private val SleepHeatColors = listOf(
-    Color(0xFFDCF3E8),
-    Color(0xFFC9ECDD),
-    Color(0xFFFFF2C9),
-    Color(0xFFFFE5CE),
-    Color(0xFFFFDBCF),
-    Color(0xFFF6CBD4),
-)
-private val weekLabels = listOf("一", "二", "三", "四", "五", "六", "日")
-private val sleepTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
 fun SleepSummaryScreen(
@@ -90,18 +53,17 @@ fun SleepSummaryScreen(
     showTopBar: Boolean = true,
 ) {
     val factory = remember(repository) { SleepSummaryViewModel.factory(repository) }
-    val summaryViewModel: SleepSummaryViewModel = viewModel(
-        factory = factory,
-    )
-    val state by summaryViewModel.uiState.collectAsStateWithLifecycle()
-    val selection by summaryViewModel.selection.collectAsStateWithLifecycle()
-    SleepSummaryContent(
-        selection = selection, state = state,
-        onSetMode = summaryViewModel::setMode,
-        onPrevious = summaryViewModel::previousPeriod, onNext = summaryViewModel::nextPeriod,
-        onRetry = summaryViewModel::retry, onOpenMonth = summaryViewModel::openMonth,
-        onOpenDay = onOpenDay, onBack = onBack, modifier = modifier, showTopBar = showTopBar,
-    )
+    val vm: SleepSummaryViewModel = viewModel(factory = factory)
+    val state by vm.uiState.collectAsStateWithLifecycle()
+    val selection by vm.selection.collectAsStateWithLifecycle()
+    var pendingDelete by remember { mutableStateOf<SleepRecordEntity?>(null) }
+    pendingDelete?.let { SleepDeleteDialog(it, repository) { pendingDelete = null } }
+    Box(modifier) {
+        SleepSummaryContent(
+            selection, state, vm::setMode, vm::openYear, vm::openMonth, vm::retry,
+            onOpenDay, { pendingDelete = it }, onBack, showTopBar,
+        )
+    }
 }
 
 @Composable
@@ -109,71 +71,90 @@ private fun SleepSummaryContent(
     selection: SleepSummarySelection,
     state: SleepSummaryUiState,
     onSetMode: (SleepSummaryMode) -> Unit,
-    onPrevious: () -> Unit,
-    onNext: () -> Unit,
+    onYear: (Int) -> Unit,
+    onMonth: (YearMonth) -> Unit,
     onRetry: () -> Unit,
-    onOpenMonth: (YearMonth) -> Unit,
     onOpenDay: (LocalDate) -> Unit,
+    onDelete: (SleepRecordEntity) -> Unit,
     onBack: () -> Unit,
-    modifier: Modifier = Modifier,
     showTopBar: Boolean,
 ) {
-    val period = if (selection.mode == SleepSummaryMode.MONTH) {
-        "${selection.selectedMonth.year}年${selection.selectedMonth.monthValue}月"
-    } else {
-        "${selection.selectedYear}年"
-    }
-
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = SleepCalendarBackground,
-        topBar = { if (showTopBar) RefinedTopBar("睡眠总结", onBack) },
-        contentWindowInsets = appScaffoldContentWindowInsets(showTopBar),
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
-            Column(
-                modifier = Modifier.widthIn(max = 600.dp).fillMaxSize(),
+    val monthly = selection.mode == SleepSummaryMode.MONTH
+    val month = selection.selectedMonth
+    var pickingMonth by rememberSaveable { mutableStateOf(false) }
+    SleepPage(showTopBar, onBack, "总结", actions = {
+        if (monthly) {
+            SleepPill("${month.year}年${month.monthValue}月") { pickingMonth = true }
+        } else {
+            SleepYearPicker(selection.selectedYear, onYear)
+        }
+    }) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 5.dp)
+            .background(Color(0xFFDFEAF9), CircleShape).selectableGroup().padding(3.dp)) {
+            SleepSummaryMode.entries.forEach { mode ->
+                val active = selection.mode == mode
+                Box(Modifier.weight(1f).clip(CircleShape).background(if (active) Color.White else Color.Transparent)
+                    .selectable(active, role = Role.Tab) { onSetMode(mode) }.heightIn(min = 36.dp),
+                    contentAlignment = Alignment.Center) {
+                    Text(if (mode == SleepSummaryMode.MONTH) "月度" else "年度", fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold, color = if (active) SleepBlue else SleepMuted)
+                }
+            }
+        }
+        when {
+            state is SleepSummaryUiState.Error -> Column(
+                Modifier.fillMaxWidth().padding(28.dp), horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                SleepModeSegment(
-                    selected = selection.mode,
-                    onSelected = onSetMode,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                )
-                RefinedPeriodSelector(
-                    label = period,
-                    onPrevious = onPrevious,
-                    onNext = onNext,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
-                )
-                // Keep only the active calendar tree composed when switching modes.
-                Box(modifier = Modifier.weight(1f)) {
-                    when (val contentState = state) {
-                        SleepSummaryUiState.Loading -> {
-                            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = SleepCalendarAccent)
-                            }
-                        }
-                        is SleepSummaryUiState.Error -> {
-                            SummaryErrorState(contentState.message, onRetry)
-                        }
-                        is SleepSummaryUiState.Ready -> {
-                            if (
-                                selection.mode == SleepSummaryMode.MONTH &&
-                                contentState.mode == SleepSummaryMode.MONTH
-                            ) {
-                                SleepMonthlyContent(contentState, onOpenDay)
-                            } else if (contentState.mode == SleepSummaryMode.YEAR) {
-                                SleepAnnualContent(
-                                    year = contentState.selectedYear,
-                                    records = contentState.records,
-                                    onOpenDay = onOpenDay,
-                                    onOpenMonth = onOpenMonth,
-                                )
-                            } else {
-                                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                    CircularProgressIndicator(color = SleepCalendarAccent)
-                                }
-                            }
+                Text(state.message, color = SleepMuted)
+                TextButton(onRetry) { Text("重试", color = SleepBlue) }
+            }
+            state is SleepSummaryUiState.Ready && state.mode == selection.mode &&
+                state.selectedYear == selection.selectedYear && state.selectedMonth == month -> {
+                key(state.mode, state.selectedYear, month) {
+                    SleepReport(state, onOpenDay, onDelete, onMonth)
+                }
+            }
+            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = SleepBlue)
+            }
+        }
+    }
+    if (pickingMonth) {
+        SleepMonthPicker(month, onDismiss = { pickingMonth = false }) {
+            onMonth(it)
+            pickingMonth = false
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SleepMonthPicker(month: YearMonth, onDismiss: () -> Unit, onMonth: (YearMonth) -> Unit) {
+    val current = YearMonth.now()
+    var year by rememberSaveable { mutableIntStateOf(month.year) }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = Color(0xFFF5F9FF)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 18.dp, end = 18.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                SleepTitle("选择月份", Modifier.weight(1f))
+                SleepYearPicker(year) { year = it }
+            }
+            repeat(3) { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    repeat(4) { column ->
+                        val option = YearMonth.of(year, row * 4 + column + 1)
+                        val active = month == option
+                        Box(Modifier.weight(1f).clip(RoundedCornerShape(13.dp))
+                            .background(if (active) SleepBlue else Color.White)
+                            .selectable(active, enabled = option <= current) { onMonth(option) }
+                            .heightIn(min = 45.dp), contentAlignment = Alignment.Center) {
+                            Text("${option.monthValue}月", fontWeight = FontWeight.Medium,
+                                color = when {
+                                    active -> Color.White
+                                    option > current -> Color(0xFFB4C3D9)
+                                    else -> SleepInk
+                                })
                         }
                     }
                 }
@@ -183,264 +164,149 @@ private fun SleepSummaryContent(
 }
 
 @Composable
-private fun SleepModeSegment(
-    selected: SleepSummaryMode,
-    onSelected: (SleepSummaryMode) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    RefinedSegmentedControl(
-        options = listOf("月度", "年度"),
-        selectedIndex = if (selected == SleepSummaryMode.MONTH) 0 else 1,
-        onSelected = { onSelected(if (it == 0) SleepSummaryMode.MONTH else SleepSummaryMode.YEAR) },
-        modifier = modifier,
-    )
-}
-
-@Composable
-private fun SleepMonthlyContent(
+private fun SleepReport(
     state: SleepSummaryUiState.Ready,
     onOpenDay: (LocalDate) -> Unit,
+    onDelete: (SleepRecordEntity) -> Unit,
+    onMonth: (YearMonth) -> Unit,
 ) {
+    val monthly = state.mode == SleepSummaryMode.MONTH
+    val stats = state.statistics
+    val byDate = remember(state.records) { state.records.associateBy { it.recordDate } }
+    val today = LocalDate.now()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 34.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 9.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(13.dp),
     ) {
-        item(key = "stats", contentType = "statistics") { SleepMonthSummaryCard(state.monthStatistics) }
-        item(key = "calendar", contentType = "calendar") {
-            SleepMonthCalendar(
-                yearMonth = state.selectedMonth,
-                records = state.records,
-                onOpenDay = onOpenDay,
-            )
+        item("overview") {
+            SleepOverview(if (monthly) "月度平均入睡" else "年度平均入睡", stats)
         }
-        item(key = "legend", contentType = "legend") { SleepHeatLegend() }
-        if (state.records.isEmpty()) {
-            item(key = "empty", contentType = "status") {
-                SleepInfoCard(
-                    title = "这个月还没有记录",
-                    body = "点击日历中的日期即可开始记录。",
-                    modifier = Modifier.animateItem(
-                        fadeInSpec = tween(180),
-                        placementSpec = tween(220),
-                        fadeOutSpec = tween(180),
-                    ),
-                )
+        item("range") {
+            Row(Modifier.fillMaxWidth().background(SleepSurface, SleepShape).padding(horizontal = 19.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                SleepMetric("最早入睡", stats.earliestBedtime.displayTime(), Modifier.weight(1f))
+                VerticalDivider(Modifier.height(30.dp), color = SleepRule)
+                SleepMetric("最晚入睡", stats.latestBedtime.displayTime(), Modifier.weight(1f).padding(start = 19.dp))
             }
         }
-    }
-}
-
-@Composable
-private fun SleepMonthCalendar(
-    yearMonth: YearMonth,
-    records: List<SleepRecordEntity>,
-    onOpenDay: (LocalDate) -> Unit,
-) {
-    val byDate = remember(records) { records.associateBy { it.recordDate } }
-    val today = remember { LocalDate.now() }
-    val cells = remember(yearMonth) {
-        val blanks = List(yearMonth.atDay(1).dayOfWeek.value - 1) { null }
-        (blanks + (1..yearMonth.lengthOfMonth()).map(yearMonth::atDay)).padCalendarCells()
-    }
-    val cellAspectRatio = if (LocalDensity.current.fontScale > 1.2f) 0.68f else 0.9f
-    RefinedCard(title = "入睡日历", iconRes = R.drawable.ic_calendar, accent = SleepCalendarAccent) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(Modifier.fillMaxWidth()) {
-                weekLabels.forEach { label ->
-                    Text(
-                        label,
-                        modifier = Modifier.weight(1f),
-                        textAlign = TextAlign.Center,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = SleepCalendarMuted,
-                    )
-                }
-            }
-            cells.chunked(7).forEach { week ->
-                Row(Modifier.fillMaxWidth()) {
-                    week.forEach { date ->
-                        if (date == null) {
-                            Spacer(Modifier.weight(1f).aspectRatio(cellAspectRatio))
-                        } else {
-                            SleepCalendarDayCell(
-                                date = date,
-                                record = byDate[date],
-                                today = today,
-                                onClick = { onOpenDay(date) },
-                                modifier = Modifier.weight(1f).aspectRatio(cellAspectRatio),
-                            )
+        if (monthly) {
+            item("calendar") {
+                SleepCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SleepTitle("入睡日历", Modifier.weight(1f))
+                        Text("早", fontSize = 11.sp, color = SleepMuted)
+                        SleepHeatColors.forEach {
+                            Spacer(Modifier.padding(start = 3.dp).size(10.dp).background(it, RoundedCornerShape(3.dp)))
                         }
+                        Text(" 晚", fontSize = 11.sp, color = SleepMuted)
+                    }
+                    SleepCalendar(state.selectedMonth, byDate, today, true, onOpenDay, onDelete)
+                    if (state.records.isEmpty()) {
+                        Text("这个月还没有记录，轻点日期即可补记。", fontSize = 13.sp, color = SleepMuted)
                     }
                 }
             }
         }
+        if (state.records.isNotEmpty()) {
+            item("trend") { SleepTrend(state) }
+        }
+        item("legend") {
+            SleepCard {
+                SleepTitle("入睡时间等级")
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf("23时前", "23–00", "00–01", "01–02", "02–03", "03时后").forEachIndexed { i, label ->
+                        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Spacer(Modifier.fillMaxWidth().height(10.dp).background(SleepHeatColors[i], RoundedCornerShape(4.dp)))
+                            Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                                autoSize = TextAutoSize.StepBased(8.sp, 11.sp), maxLines = 1, color = SleepMuted)
+                        }
+                    }
+                }
+                Text("从 00:00 起计为熬夜，凌晨 6 点前的入睡记录归入前一天。",
+                    fontSize = 12.sp, lineHeight = 18.sp, color = SleepMuted)
+            }
+        }
+        if (!monthly) {
+            item("annual") {
+                SleepTitle("全年入睡日历")
+                Text(if (state.records.isEmpty()) "这一年还没有记录，轻点日期即可补记。"
+                    else "点击月份查看月度总结，长按已有记录可删除。",
+                    Modifier.padding(top = 4.dp), color = SleepMuted, fontSize = 13.sp)
+            }
+            items(12, key = { it }) { index ->
+                val yearMonth = YearMonth.of(state.selectedYear, index + 1)
+                val available = yearMonth <= YearMonth.from(today)
+                SleepCard {
+                    Row(Modifier.fillMaxWidth().clickable(enabled = available) { onMonth(yearMonth) }
+                        .heightIn(min = 36.dp), verticalAlignment = Alignment.CenterVertically) {
+                        SleepTitle("${index + 1}月", Modifier.weight(1f))
+                        Text("${state.records.count { it.recordDate.monthValue == index + 1 }} 天",
+                            color = SleepMuted, fontSize = 13.sp)
+                        if (available) Icon(painterResource(R.drawable.ic_home_chevron_right), null,
+                            Modifier.padding(start = 6.dp).size(16.dp), SleepBlue)
+                    }
+                    SleepCalendar(yearMonth, byDate, today, false, onOpenDay, onDelete)
+                }
+            }
+        }
     }
 }
 
+internal fun sleepCalendarCells(month: YearMonth): List<LocalDate?> {
+    val leading = month.atDay(1).dayOfWeek.value - 1
+    val cells = List(leading) { null } + (1..month.lengthOfMonth()).map(month::atDay)
+    return cells + List((7 - cells.size % 7) % 7) { null }
+}
+
 @Composable
-private fun SleepCalendarDayCell(
-    date: LocalDate,
-    record: SleepRecordEntity?,
+private fun SleepCalendar(
+    month: YearMonth,
+    records: Map<LocalDate, SleepRecordEntity>,
     today: LocalDate,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    showTime: Boolean,
+    onOpenDay: (LocalDate) -> Unit,
+    onDelete: (SleepRecordEntity) -> Unit,
 ) {
-    val future = date.isAfter(today)
-    val level = record?.sleepDateTime?.toLocalTime()?.let(SleepDateRules::latenessLevel)
-    val background = level?.let(SleepHeatColors::get) ?: Color(0xFFF3F6FB)
-    Box(
-        modifier = modifier
-            .padding(2.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(background)
-            .then(if (date == today) Modifier.border(1.dp, SleepCalendarAccent.copy(alpha = 0.6f), RoundedCornerShape(10.dp)) else Modifier)
-            .clickable(enabled = !future, onClick = onClick)
-            .padding(vertical = 3.dp, horizontal = 1.dp),
-        contentAlignment = Alignment.TopCenter,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                date.dayOfMonth.toString(),
-                modifier = Modifier.fillMaxWidth(),
-                fontSize = 11.sp, lineHeight = 14.sp,
-                maxLines = 1, softWrap = false,
-                autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 11.sp, stepSize = 0.5.sp),
-                textAlign = TextAlign.Center,
-                fontWeight = FontWeight.SemiBold,
-                color = if (future) Color(0xFFC6D0D7) else SleepCalendarText,
-            )
-            record?.let {
-                Text(
-                    it.sleepDateTime.toLocalTime().format(sleepTimeFormatter),
-                    modifier = Modifier.fillMaxWidth(),
-                    fontSize = 9.sp, lineHeight = 12.sp,
-                    maxLines = 1, softWrap = false,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 9.sp, stepSize = 0.5.sp),
-                    textAlign = TextAlign.Center, color = SleepCalendarText,
-                )
+    val cells = remember(month) { sleepCalendarCells(month) }
+    val scale = LocalDensity.current.fontScale.coerceIn(1f, 1.4f)
+    val cellHeight = (if (showTime) 49.dp else 36.dp) * scale
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(Modifier.fillMaxWidth()) {
+            "一二三四五六日".forEach { day ->
+                Text(day.toString(), Modifier.weight(1f), color = SleepMuted, fontSize = 12.sp, textAlign = TextAlign.Center)
             }
         }
-    }
-}
-
-@Composable
-private fun SleepMonthSummaryCard(stats: SleepMonthStatistics) {
-    RefinedCard(title = "本月总结", iconRes = R.drawable.ic_sleep, accent = SleepCalendarAccent) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text("平均睡觉时间", fontSize = 12.sp, color = SleepCalendarMuted)
-            Text(
-                stats.averageBedtime.displayTime(),
-                modifier = Modifier.fillMaxWidth(), fontSize = 36.sp, lineHeight = 44.sp,
-                fontWeight = FontWeight.SemiBold, color = SleepCalendarAccent,
-                maxLines = 1, softWrap = false,
-                autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 36.sp, stepSize = 0.5.sp),
-            )
-        }
-        SleepMetricRow("记录天数", "${stats.recordedDays} 天", "熬夜天数", "${stats.lateNightDays} 天")
-        SleepMetricRow("最早睡觉", stats.earliestBedtime.displayTime(), "最晚睡觉", stats.latestBedtime.displayTime())
-        Text("熬夜判定标准 · 00:00 后", fontSize = 11.sp, lineHeight = 17.sp, color = SleepCalendarMuted)
-    }
-}
-
-@Composable
-private fun SleepMetricRow(labelA: String, valueA: String, labelB: String, valueB: String) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        SleepMetric(labelA, valueA, Modifier.weight(1f))
-        SleepMetric(labelB, valueB, Modifier.weight(1f))
-    }
-}
-
-@Composable
-private fun SleepMetric(label: String, value: String, modifier: Modifier = Modifier) {
-    RefinedMetric(label, value, modifier, SleepCalendarText)
-}
-
-@Composable
-private fun SleepAnnualContent(
-    year: Int,
-    records: List<SleepRecordEntity>,
-    onOpenDay: (LocalDate) -> Unit,
-    onOpenMonth: (YearMonth) -> Unit,
-) {
-    val byMonth = remember(records) { records.groupBy { YearMonth.from(it.recordDate) } }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 34.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        item(key = "annual-note", contentType = "status") {
-            SleepInfoCard(
-                title = if (records.isEmpty()) "这一年还没有记录" else "全年记录 ${records.size} 天",
-                body = "颜色等级与月度日历一致；点击月份查看大日历，点击日期直接编辑。",
-            )
-        }
-        item(key = "annual-legend", contentType = "legend") { SleepHeatLegend() }
-        items(
-            count = 12,
-            key = { monthIndex -> "$year-${monthIndex + 1}" },
-            contentType = { "annual-month" },
-        ) { monthIndex ->
-            val month = monthIndex + 1
-            val yearMonth = YearMonth.of(year, month)
-            AnnualMonthHeatmap(
-                yearMonth = yearMonth,
-                records = byMonth[yearMonth].orEmpty(),
-                onOpenDay = onOpenDay,
-                onOpenMonth = { onOpenMonth(yearMonth) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun AnnualMonthHeatmap(
-    yearMonth: YearMonth,
-    records: List<SleepRecordEntity>,
-    onOpenDay: (LocalDate) -> Unit,
-    onOpenMonth: () -> Unit,
-) {
-    val byDate = remember(records) { records.associateBy { it.recordDate } }
-    val cells = remember(yearMonth) {
-        (List(yearMonth.atDay(1).dayOfWeek.value - 1) { null } +
-            (1..yearMonth.lengthOfMonth()).map(yearMonth::atDay)).padCalendarCells()
-    }
-    RefinedCard {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onOpenMonth).padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("${yearMonth.monthValue}月", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = SleepCalendarText)
-                Spacer(Modifier.weight(1f))
-                Text("${records.size} 天", fontSize = 12.sp, color = SleepCalendarMuted)
-                Icon(painterResource(R.drawable.ic_home_chevron_right), null, Modifier.padding(start = 10.dp).size(width = 8.dp, height = 14.dp), tint = SleepCalendarMuted)
-            }
-            cells.chunked(7).forEach { week ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    week.forEach { date ->
-                        if (date == null) {
-                            Spacer(Modifier.weight(1f).aspectRatio(1f))
-                        } else {
-                            val record = byDate[date]
-                            val level = record?.sleepDateTime?.toLocalTime()?.let(SleepDateRules::latenessLevel)
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(level?.let(SleepHeatColors::get) ?: Color(0xFFF3F6FB))
-                                    .clickable(enabled = !date.isAfter(LocalDate.now())) { onOpenDay(date) },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    date.dayOfMonth.toString(),
-                                    modifier = Modifier.fillMaxWidth(),
-                                    fontSize = 9.sp, maxLines = 1, softWrap = false,
-                                    autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 9.sp, stepSize = 0.5.sp),
-                                    textAlign = TextAlign.Center,
-                                    color = if (date.isAfter(LocalDate.now())) SleepCalendarMuted.copy(alpha = 0.4f) else SleepCalendarText,
-                                )
+        cells.chunked(7).forEach { week ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                week.forEach { date ->
+                    if (date == null) {
+                        Spacer(Modifier.weight(1f))
+                    } else {
+                        val record = records[date]
+                        val level = record?.bedtime()?.let(SleepDateRules::latenessLevel)
+                        val future = date > today
+                        val ink = when {
+                            future -> Color(0xFFB4C1D5)
+                            level != null && level >= 4 -> Color.White
+                            else -> SleepInk
+                        }
+                        val shape = RoundedCornerShape(9.dp)
+                        val actions = if (future) Modifier else Modifier.sleepDayActions(date, record, onOpenDay, onDelete)
+                        val outline = if (date == today) Modifier.border(1.5.dp, SleepBlue, shape) else Modifier
+                        Column(Modifier.weight(1f).height(cellHeight).clip(shape)
+                            .background(level?.let { SleepHeatColors[it] } ?: Color(0xFFF5F8FD))
+                            .then(outline).then(actions).padding(horizontal = 1.dp, vertical = 3.dp)
+                            .semantics { contentDescription = "${date.year}年${date.monthValue}月${date.dayOfMonth}日" },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center) {
+                            Text(date.dayOfMonth.toString(), Modifier.weight(1f, fill = false),
+                                fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1,
+                                autoSize = TextAutoSize.StepBased(9.sp, if (showTime) 15.sp else 13.sp))
+                            if (showTime && (record != null || date == today)) {
+                                Text(record?.bedtime()?.displayTime() ?: "今天", Modifier.fillMaxWidth().height(16.dp * scale),
+                                    textAlign = TextAlign.Center, color = if (record == null) SleepBlue else ink,
+                                    autoSize = TextAutoSize.StepBased(6.sp, 11.sp, .5.sp), maxLines = 1)
                             }
                         }
                     }
@@ -450,52 +316,72 @@ private fun AnnualMonthHeatmap(
     }
 }
 
+internal fun sleepTrendTimes(state: SleepSummaryUiState.Ready): List<LocalTime?> {
+    if (state.mode == SleepSummaryMode.MONTH) {
+        val times = state.records.associate { it.recordDate to it.bedtime() }
+        return (1..state.selectedMonth.lengthOfMonth()).map { times[state.selectedMonth.atDay(it)] }
+    }
+    val months = state.records.groupBy { it.recordDate.monthValue }
+    return (1..12).map { month ->
+        SleepDateRules.averageBedtime(months[month].orEmpty().map { it.bedtime() })
+    }
+}
+
 @Composable
-private fun SleepHeatLegend() {
-    RefinedCard(title = "入睡时间等级", iconRes = R.drawable.ic_clock, accent = SleepCalendarAccent) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("23前", "23–00", "00–01", "01–02", "02–03", "03后").forEachIndexed { index, label ->
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Box(Modifier.size(16.dp).background(SleepHeatColors[index], RoundedCornerShape(5.dp)))
-                    Text(
-                        label, modifier = Modifier.fillMaxWidth(), fontSize = 9.sp, lineHeight = 14.sp,
-                        textAlign = TextAlign.Center, color = SleepCalendarMuted, maxLines = 1, softWrap = false,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 6.sp, maxFontSize = 9.sp, stepSize = 0.5.sp),
-                    )
+private fun SleepTrend(state: SleepSummaryUiState.Ready) {
+    val annual = state.mode == SleepSummaryMode.YEAR
+    val times = remember(state) { sleepTrendTimes(state) }
+    val values = times.map { it?.let(SleepDateRules::continuousMinutes) }
+    val present = values.filterNotNull()
+    if (present.isEmpty()) return
+    val start = minOf(present.min() / 60, 23)
+    val end = maxOf((present.max() + 59) / 60, 25)
+    val step = (end - start + 3) / 4
+    val labels = (start..end step step).toList().let { if (it.last() < end) it + (it.last() + step) else it }
+    val measurer = rememberTextMeasurer()
+    val style = TextStyle(color = SleepMuted, fontSize = 10.sp)
+    val unit = if (annual) "月" else "日"
+    SleepCard {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            SleepTitle("入睡趋势", Modifier.weight(1f))
+            Text(if (annual) "每月平均" else "每日入睡", color = SleepMuted, fontSize = 12.sp)
+        }
+        Canvas(Modifier.fillMaxWidth().height(160.dp).semantics {
+            contentDescription = times.mapIndexedNotNull { index, time ->
+                time?.let { "${index + 1}$unit ${it.displayTime()}" }
+            }.joinToString("，")
+        }) {
+            val left = measurer.measure("00:00", style).size.width + 8.dp.toPx()
+            val top = 10.dp.toPx()
+            val bottom = size.height - 24.dp.toPx()
+            val width = (size.width - left - 14.dp.toPx()).coerceAtLeast(1f)
+            val dash = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 4.dp.toPx()))
+            fun x(i: Int) = left + width * i / values.lastIndex
+            fun y(minutes: Int) = top + (bottom - top) * (minutes - start * 60) / ((labels.last() - start) * 60)
+            labels.forEach { hour ->
+                val label = measurer.measure(LocalTime.of(hour % 24, 0).displayTime(), style)
+                val line = y(hour * 60)
+                drawText(label, topLeft = Offset(0f, line - label.size.height / 2f))
+                drawLine(SleepRule, Offset(left, line), Offset(left + width, line), 1.dp.toPx(), pathEffect = dash)
+            }
+            val ticks = if (annual) listOf(0, 2, 4, 6, 8, 11) else listOf(0, 6, 13, 20, values.lastIndex)
+            ticks.forEach { index ->
+                val label = measurer.measure("${index + 1}$unit", style)
+                drawText(label, topLeft = Offset(x(index) - label.size.width / 2f, bottom + 6.dp.toPx()))
+            }
+            var previous: Offset? = null
+            values.forEachIndexed { index, value ->
+                val point = value?.let { Offset(x(index), y(it)) }
+                val from = previous
+                if (point != null) {
+                    if (from != null) drawLine(SleepBlue, from, point, 1.8.dp.toPx(), cap = StrokeCap.Round)
+                    drawCircle(SleepBlue, if (annual) 3.5.dp.toPx() else 2.5.dp.toPx(), point)
                 }
+                previous = point
             }
         }
     }
 }
-
-@Composable
-private fun SleepInfoCard(title: String, body: String, modifier: Modifier = Modifier) {
-    RefinedCard(modifier = modifier, title = title, iconRes = R.drawable.ic_sleep, accent = SleepCalendarAccent) {
-        Text(body, fontSize = 12.sp, lineHeight = 19.sp, color = SleepCalendarMuted)
-    }
-}
-
-@Composable
-private fun SummaryErrorState(message: String, onRetry: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text(message, textAlign = TextAlign.Center, color = SleepCalendarMuted)
-        Button(
-            onClick = onRetry,
-            modifier = Modifier.padding(top = 14.dp),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = SleepCalendarAccent.copy(alpha = 0.10f), contentColor = SleepCalendarAccent),
-        ) { Text("重新加载") }
-    }
-}
-
-private fun List<LocalDate?>.padCalendarCells(): List<LocalDate?> =
-    this + List((7 - size % 7) % 7) { null }
-
-private fun LocalTime?.displayTime(): String = this?.format(sleepTimeFormatter) ?: "—"
 
 private fun sleepSummaryPreviewState(mode: SleepSummaryMode, empty: Boolean = false): SleepSummaryUiState.Ready {
     val month = YearMonth.of(2026, 9)
@@ -512,27 +398,18 @@ private fun sleepSummaryPreviewState(mode: SleepSummaryMode, empty: Boolean = fa
             )
         }
     }
-    val bedtimes = records.map { it.sleepDateTime.toLocalTime() }
-    return SleepSummaryUiState.Ready(
-        mode, month, 2026, records,
-        SleepMonthStatistics(
-            recordedDays = records.size, averageBedtime = SleepDateRules.averageBedtime(bedtimes),
-            earliestBedtime = bedtimes.minByOrNull(SleepDateRules::continuousMinutes),
-            latestBedtime = bedtimes.maxByOrNull(SleepDateRules::continuousMinutes),
-            lateNightDays = bedtimes.count(SleepDateRules::isLateNight),
-        ),
-    )
+    return SleepSummaryUiState.Ready(mode, month, 2026, records, records.sleepStatistics())
 }
 
 @Composable
 private fun SleepSummaryPreviewHost(mode: SleepSummaryMode, empty: Boolean = false) {
     val state = sleepSummaryPreviewState(mode, empty)
     BlueTheme(darkTheme = false) {
-        FeatureHubScreen(tabs = SleepHubTabs, initialPage = 1, accentColor = SleepArchiveAccent, tabStyle = SleepArchiveTabStyle) {
+        SleepPager(initialPage = 1) {
             SleepSummaryContent(
                 selection = SleepSummarySelection(mode, state.selectedMonth, state.selectedYear), state = state,
-                onSetMode = {}, onPrevious = {}, onNext = {}, onRetry = {}, onOpenMonth = {},
-                onOpenDay = {}, onBack = {}, showTopBar = false,
+                onSetMode = {}, onYear = {}, onMonth = {}, onRetry = {}, onOpenDay = {},
+                onDelete = {}, onBack = {}, showTopBar = false,
             )
         }
     }
