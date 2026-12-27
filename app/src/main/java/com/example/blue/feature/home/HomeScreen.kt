@@ -1,37 +1,20 @@
 package com.example.blue.feature.home
 
 import android.content.res.Configuration
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.consumeWindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -39,24 +22,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.blue.R
@@ -68,9 +49,7 @@ import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
-private val HomeCardShape = RoundedCornerShape(26.dp)
-private val HomeIconShape = RoundedCornerShape(18.dp)
-private val HomeButtonShape = RoundedCornerShape(50)
+private val HomeCardShape = RoundedCornerShape(16.dp)
 private val MainHomeFeatures = homeFeatures.filter { it.destination != AppDestination.Backup }
 
 @Composable
@@ -89,56 +68,51 @@ fun HomeScreen(
         containerColor = colors.background,
         contentWindowInsets = WindowInsets.safeDrawing,
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .drawBehind {
-                    drawRect(
-                        brush = Brush.radialGradient(
-                            colors = listOf(colors.backgroundGlow, Color.Transparent),
-                            center = Offset(size.width * 0.08f, size.height * 0.2f),
-                            radius = size.width * 1.15f,
-                        ),
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxSize()
+                .drawWithCache {
+                    val glow = Brush.radialGradient(
+                        colors = listOf(colors.backgroundGlow, colors.backgroundGlow.copy(alpha = 0f)),
+                        center = Offset(size.width, 0f),
+                        radius = size.maxDimension,
                     )
+                    onDrawBehind { drawRect(glow) }
                 }
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
         ) {
+            val gap = (maxHeight / 64).coerceIn(8.dp, 13.dp)
+            val cardHeight = (maxHeight * 0.13f).coerceIn(76.dp, 96.dp)
+            val margin = if (maxWidth < 360.dp) 12.dp else 16.dp
             LazyColumn(
-                modifier = Modifier
-                    .widthIn(max = 600.dp)
-                    .fillMaxSize()
-                    .align(Alignment.TopCenter),
-                contentPadding = PaddingValues(start = 14.dp, top = 24.dp, end = 14.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                modifier = Modifier.widthIn(max = 600.dp).fillMaxSize().align(Alignment.TopCenter),
+                contentPadding = PaddingValues(start = margin, top = gap * 2.5f, end = margin, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(gap),
             ) {
                 item(key = "welcome", contentType = "home-introduction") {
-                    HomeIntroduction(date, colors)
+                    HomeIntroduction(date, colors, Modifier.padding(start = 4.dp, end = 4.dp, bottom = gap * 1.7f))
                 }
                 items(
                     items = MainHomeFeatures,
                     key = { it.destination.route },
                     contentType = { "home-feature" },
                 ) { feature ->
-                    // The card opens the overview (or 去来); the pill retains the quick action.
-                    val onOverviewClick = {
-                        val secondaryAction = feature.directSecondaryAction
-                        if (secondaryAction != null) {
-                            onActionClick(secondaryAction.destination)
-                        } else {
-                            onFeatureClick(feature.destination)
-                        }
-                    }
                     FeatureCard(
                         feature = feature,
                         metricLabel = metrics.labelFor(feature.destination),
                         colors = colors,
                         darkTheme = darkTheme,
+                        minHeight = cardHeight,
                         onActionClick = { onActionClick(feature.primaryAction.destination) },
-                        onOverviewClick = onOverviewClick,
+                        onOverviewClick = {
+                            val secondary = feature.directSecondaryAction
+                            if (secondary != null) onActionClick(secondary.destination)
+                            else onFeatureClick(feature.destination)
+                        },
                     )
                 }
                 item(key = "nightly-reminder") {
+                    Spacer(Modifier.height(gap * 2))
                     NightlyReminderStatus(colors.surface, colors.body, colors.muted)
                 }
                 item(key = "backup", contentType = "home-backup") {
@@ -150,89 +124,34 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HomeIntroduction(date: LocalDate, colors: HomeColors) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 2.dp, end = 2.dp, bottom = 18.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top,
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            HomeTitle(colors)
-            HomeSubtitle(colors)
-        }
-        // Reserve the trailing date column even on narrow screens or with large fonts.
-        Row(
-            modifier = Modifier.widthIn(min = 64.dp, max = 88.dp).padding(top = 8.dp),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Spacer(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(46.dp)
-                    .background(colors.muted.copy(alpha = 0.55f)),
+private fun HomeIntroduction(date: LocalDate, colors: HomeColors, modifier: Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(painterResource(R.drawable.ic_home_calendar), null, Modifier.size(22.dp), colors.muted)
+            Spacer(Modifier.width(7.dp))
+            val weekday = date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.SIMPLIFIED_CHINESE)
+            Text(
+                "${date.monthValue}月${date.dayOfMonth}日  $weekday",
+                color = colors.muted, fontSize = 15.5.sp, lineHeight = 22.sp,
+                fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp,
             )
-            Column(
-                modifier = Modifier.padding(start = 13.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-                horizontalAlignment = Alignment.End,
-            ) {
-                Text(
-                    text = "${date.monthValue}月${date.dayOfMonth}日",
-                    color = colors.muted,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 13.sp, stepSize = 0.5.sp),
-                    lineHeight = 20.sp,
-                    letterSpacing = 0.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-                Text(
-                    text = date.weekdayLabel(),
-                    color = colors.muted,
-                    autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 12.sp, stepSize = 0.5.sp),
-                    lineHeight = 18.sp,
-                    letterSpacing = 0.sp,
-                    maxLines = 1,
-                    softWrap = false,
-                )
-            }
         }
+        Spacer(Modifier.height(13.dp))
+        Text(
+            "悟已往之不谏",
+            Modifier.fillMaxWidth().semantics { heading() },
+            color = colors.title, fontWeight = FontWeight.Bold,
+            autoSize = TextAutoSize.StepBased(18.sp, 35.sp, 0.5.sp),
+            lineHeight = 44.sp, letterSpacing = 0.6.sp, maxLines = 1,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "往日暗沉不可追，来日之路光明灿烂",
+            style = LocalTextStyle.current.copy(lineBreak = LineBreak.Heading),
+            color = colors.muted, fontSize = 15.5.sp, lineHeight = 23.sp,
+            letterSpacing = 0.6.sp, fontWeight = FontWeight.Medium,
+        )
     }
-}
-
-private fun LocalDate.weekdayLabel(): String =
-    dayOfWeek.getDisplayName(TextStyle.FULL, Locale.SIMPLIFIED_CHINESE)
-
-@Composable
-private fun HomeTitle(colors: HomeColors) {
-    Text(
-        text = "悟已往之不谏",
-        modifier = Modifier.fillMaxWidth().semantics { heading() },
-        fontFamily = FontFamily.SansSerif,
-        autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 34.sp, stepSize = 1.sp),
-        lineHeight = 44.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.5).sp,
-        color = colors.title,
-        maxLines = 1,
-        softWrap = false,
-    )
-}
-
-@Composable
-private fun HomeSubtitle(colors: HomeColors) {
-    Text(
-        text = "往日暗沉不可追，来日之路光明灿烂",
-        fontFamily = FontFamily.SansSerif,
-        fontSize = 15.sp,
-        lineHeight = 23.sp,
-        color = colors.muted,
-    )
 }
 
 @Composable
@@ -241,130 +160,73 @@ private fun FeatureCard(
     metricLabel: String,
     colors: HomeColors,
     darkTheme: Boolean,
+    minHeight: Dp,
     onActionClick: () -> Unit,
     onOverviewClick: () -> Unit,
 ) {
     val palette = remember(feature.accent, darkTheme) { featurePalette(feature.accent, darkTheme) }
-    val interactionSource = remember { MutableInteractionSource() }
-
+    val interaction = remember { MutableInteractionSource() }
     BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 120.dp)
-            .appPressScale(interactionSource, pressedScale = 0.99f)
-            .dropShadow(
-                shape = HomeCardShape,
-                shadow = Shadow(
-                    radius = 22.dp,
-                    color = colors.shadow,
-                    offset = DpOffset(0.dp, 8.dp),
-                ),
-            )
+        modifier = Modifier.fillMaxWidth()
+            .heightIn(min = minHeight)
+            .appPressScale(interaction, pressedScale = 0.99f)
             .clip(HomeCardShape)
-            .background(colors.surface)
-            .drawBehind {
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(palette.glow, Color.Transparent),
-                        center = Offset(size.width * 0.79f, size.height * 0.75f),
-                        radius = size.width * 0.68f,
-                    ),
-                )
-            }
-            .border(1.dp, colors.border, HomeCardShape)
+            .background(Brush.horizontalGradient(listOf(colors.surface, palette.cardEnd)))
+            .border(0.7.dp, colors.border, HomeCardShape)
             .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
+                interactionSource = interaction, indication = null, role = Role.Button,
                 onClickLabel = feature.directSecondaryAction?.title ?: "查看${feature.destination.title}",
                 onClick = onOverviewClick,
             )
-            .padding(start = 18.dp, end = 8.dp, top = 20.dp, bottom = 20.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val compact = maxWidth < 324.dp
-        val iconSize = if (compact) 48.dp else 56.dp
-        val iconGap = if (compact) 10.dp else 12.dp
-        // Keep the action beside the information, independent of system font scale.
-        val buttonWidth = (maxWidth * 0.3f).coerceIn(80.dp, 108.dp)
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            FeatureIcon(feature, palette, iconSize)
-            Spacer(Modifier.width(iconGap))
-            FeatureInformation(feature.destination.title, metricLabel, colors, Modifier.weight(1f))
-            Spacer(Modifier.width(8.dp))
-            FeatureActionButton(
-                label = feature.primaryAction.title,
-                onClick = onActionClick,
-                containerColor = palette.button,
-                contentColor = palette.onButton,
-                modifier = Modifier.width(buttonWidth),
-            )
-            OverviewChevron(colors)
+        val compact = maxWidth < 300.dp
+        val scale = LocalDensity.current.fontScale
+        val separateMetric = maxWidth < 246.dp * scale
+        val iconSize = if (compact) 44.dp else 52.dp
+        val buttonWidth = (if (compact) 76.dp else 84.dp) * scale.coerceIn(1f, 1.4f)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(iconSize).background(palette.iconBackground, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(painterResource(feature.iconRes), null, Modifier.size(iconSize * 0.65f), palette.accent)
+            }
+            Spacer(Modifier.width(if (compact) 9.dp else 14.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            feature.destination.title,
+                            Modifier.semantics { heading() },
+                            fontSize = 20.sp, lineHeight = 26.sp, color = colors.title,
+                            fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp,
+                        )
+                        if (!separateMetric) FeatureMetric(metricLabel, colors)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    FeatureActionButton(
+                        label = feature.primaryAction.title,
+                        onClick = onActionClick,
+                        containerColor = palette.button,
+                        contentColor = palette.onButton,
+                        modifier = Modifier.width(buttonWidth),
+                    )
+                }
+                if (separateMetric) FeatureMetric(metricLabel, colors)
+            }
         }
     }
 }
 
 @Composable
-private fun FeatureIcon(feature: HomeFeature, palette: FeaturePalette, size: Dp) {
-    Box(
-        modifier = Modifier
-            .size(size)
-            .background(palette.iconBackground, HomeIconShape),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            painter = painterResource(feature.iconRes),
-            contentDescription = null,
-            modifier = Modifier.size(30.dp),
-            tint = palette.accent,
-        )
-    }
-}
-
-@Composable
-private fun FeatureInformation(
-    title: String,
-    metricLabel: String,
-    colors: HomeColors,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            text = title,
-            modifier = Modifier.semantics { heading() },
-            fontFamily = FontFamily.SansSerif,
-            autoSize = TextAutoSize.StepBased(minFontSize = 16.sp, maxFontSize = 22.sp, stepSize = 0.5.sp),
-            lineHeight = 28.sp,
-            fontWeight = FontWeight.Bold,
-            color = colors.title,
-            letterSpacing = 0.sp,
-            maxLines = 1,
-            softWrap = false,
-        )
-        Text(
-            text = metricLabel,
-            fontFamily = FontFamily.SansSerif,
-            fontSize = 14.sp,
-            lineHeight = 21.sp,
-            color = colors.muted,
-            letterSpacing = 0.sp,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun OverviewChevron(colors: HomeColors) {
-    // The enclosing card owns the overview click and its accessibility label.
-    Box(modifier = Modifier.size(width = 28.dp, height = 48.dp), contentAlignment = Alignment.Center) {
-        Icon(
-            painter = painterResource(R.drawable.ic_home_chevron_right),
-            contentDescription = null,
-            modifier = Modifier.size(width = 12.dp, height = 18.dp),
-            tint = colors.muted,
-        )
-    }
+private fun FeatureMetric(label: String, colors: HomeColors) {
+    Spacer(Modifier.height(3.dp))
+    Text(
+        label, fontSize = 14.sp, lineHeight = 20.sp, color = colors.muted,
+        fontWeight = FontWeight.Medium, letterSpacing = 0.4.sp,
+    )
 }
 
 @Composable
@@ -375,38 +237,25 @@ private fun FeatureActionButton(
     contentColor: Color,
     modifier: Modifier = Modifier,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Surface(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .appPressScale(interactionSource, pressedScale = 0.975f)
+    val interaction = remember { MutableInteractionSource() }
+    // Keep the full 48 dp touch target around the slimmer visible capsule.
+    Box(
+        modifier.heightIn(min = 48.dp)
+            .appPressScale(interaction, pressedScale = 0.975f)
             .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-                role = Role.Button,
-                onClick = onClick,
+                interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick,
             ),
-        shape = HomeButtonShape,
-        color = containerColor,
-        contentColor = contentColor,
-        border = BorderStroke(0.5.dp, contentColor.copy(alpha = 0.05f)),
-        shadowElevation = 0.dp,
+        contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = label,
-                fontFamily = FontFamily.SansSerif,
-                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 15.sp, stepSize = 0.5.sp),
-                lineHeight = 24.sp,
-                fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.sp,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
+        Text(
+            label,
+            Modifier.fillMaxWidth().background(containerColor, CircleShape)
+                .padding(horizontal = 6.dp, vertical = 9.dp),
+            color = contentColor, fontWeight = FontWeight.SemiBold,
+            autoSize = TextAutoSize.StepBased(10.sp, 15.5.sp, 0.5.sp),
+            lineHeight = 22.sp, letterSpacing = 0.5.sp, textAlign = TextAlign.Center,
+            maxLines = 1,
+        )
     }
 }
 
@@ -444,74 +293,76 @@ private data class HomeColors(
     val body: Color,
     val muted: Color,
     val border: Color,
-    val shadow: Color,
 )
 
 private fun homeColors(darkTheme: Boolean): HomeColors = if (darkTheme) {
     HomeColors(
         background = Color(0xFF111722),
-        backgroundGlow = Color(0xFF20334E).copy(alpha = 0.45f),
+        backgroundGlow = Color(0xFF24213C),
         surface = Color(0xFF1B2432),
-        title = Color(0xFFF0F4FC),
-        body = Color(0xFFB7C4D8),
-        muted = Color(0xFF9AAAC3),
+        title = Color(0xFFF3F5FF),
+        body = Color(0xFFD0D8EB),
+        muted = Color(0xFFB0BCD4),
         border = Color.White.copy(alpha = 0.09f),
-        shadow = Color.Black.copy(alpha = 0.14f),
     )
 } else {
     HomeColors(
-        background = Color(0xFFF5F8FD),
-        backgroundGlow = Color(0xFFE6EEFF).copy(alpha = 0.7f),
-        surface = Color(0xFFFAFCFF),
-        title = Color(0xFF0B1422),
-        body = Color(0xFF63748F),
-        muted = Color(0xFF7D8BA7),
-        border = Color.White.copy(alpha = 0.9f),
-        shadow = Color(0xFF647D9E).copy(alpha = 0.09f),
+        background = Color(0xFFEDF0FE),
+        backgroundGlow = Color(0xFFEEE8FD),
+        surface = Color(0xFFFAFAFE),
+        title = Color(0xFF0B0E17),
+        body = Color(0xFF404962),
+        muted = Color(0xFF5F6983),
+        border = Color.White.copy(alpha = 0.72f),
     )
 }
 
 @Immutable
 private data class FeaturePalette(
     val accent: Color,
-    val glow: Color,
+    val cardEnd: Color,
     val iconBackground: Color,
     val button: Color,
     val onButton: Color,
 )
 
 private fun featurePalette(accent: FeatureAccent, darkTheme: Boolean): FeaturePalette {
-    val color = when (accent) {
-        FeatureAccent.PRIMARY -> if (darkTheme) Color(0xFF86B8FF) else Color(0xFF0074F8)
-        FeatureAccent.SECONDARY -> if (darkTheme) Color(0xFFF0B280) else Color(0xFFA35309)
-        FeatureAccent.QUATERNARY -> if (darkTheme) Color(0xFFB8A5FF) else Color(0xFF603AF0)
-        FeatureAccent.QUINARY -> if (darkTheme) Color(0xFF78D3C8) else Color(0xFF00877D)
-        FeatureAccent.TERTIARY -> if (darkTheme) Color(0xFF83D4AF) else Color(0xFF168450)
+    val light = when (accent) {
+        FeatureAccent.PRIMARY -> FeaturePalette(
+            Color(0xFF619EFF), Color(0xFFE7F0FF), Color(0xFFE9EFFF), Color(0xFFDFEAFF), Color(0xFF0057D9),
+        )
+        FeatureAccent.SECONDARY -> FeaturePalette(
+            Color(0xFFFF8751), Color(0xFFFFF0F0), Color(0xFFFFECE7), Color(0xFFFFE8E3), Color(0xFFBE3F00),
+        )
+        FeatureAccent.QUATERNARY -> FeaturePalette(
+            Color(0xFFA065FC), Color(0xFFF1EBFD), Color(0xFFF1EBFF), Color(0xFFECE3FF), Color(0xFF6D27DC),
+        )
+        FeatureAccent.QUINARY -> FeaturePalette(
+            Color(0xFF39BFC0), Color(0xFFE3F8FB), Color(0xFFE4F5F4), Color(0xFFD8F3F3), Color(0xFF00736D),
+        )
+        FeatureAccent.TERTIARY -> FeaturePalette(
+            Color(0xFF5EB961), Color(0xFFE9FAF1), Color(0xFFE8F6EC), Color(0xFFE0F7E8), Color(0xFF08742D),
+        )
     }
-    val tint = when (accent) {
-        FeatureAccent.PRIMARY -> Color(0xFF85BAFF)
-        FeatureAccent.SECONDARY -> Color(0xFFF0C6A5)
-        FeatureAccent.QUATERNARY -> Color(0xFFB6A0FF)
-        FeatureAccent.QUINARY -> Color(0xFF7FD1C6)
-        FeatureAccent.TERTIARY -> Color(0xFF83D4AF)
-    }
-    val surface = if (darkTheme) Color(0xFF1B2432) else Color(0xFFFAFCFF)
+    if (!darkTheme) return light
+    val ink = Color.White.copy(alpha = 0.42f).compositeOver(light.accent)
     return FeaturePalette(
-        accent = color,
-        glow = tint.copy(alpha = if (darkTheme) 0.17f else 0.25f),
-        iconBackground = tint.copy(alpha = if (darkTheme) 0.16f else 0.17f).compositeOver(surface),
-        button = tint.copy(alpha = if (darkTheme) 0.24f else 0.28f).compositeOver(surface),
-        onButton = color,
+        accent = ink,
+        cardEnd = light.accent.copy(alpha = 0.12f).compositeOver(Color(0xFF1B2432)),
+        iconBackground = light.accent.copy(alpha = 0.14f),
+        button = light.accent.copy(alpha = 0.13f),
+        onButton = ink,
     )
 }
 
 private val HomePreviewMetrics = HomeMetrics(
-    diaryMonthCount = 0,
-    accountingMonthCount = 22,
-    sleepMonthCount = 4,
+    diaryMonthCount = 1,
+    accountingMonthCount = 104,
+    sleepMonthCount = 26,
     timeEventCount = 1,
+    recordTypeCount = 1,
 )
-private val HomePreviewDate = LocalDate.of(2025, 4, 16)
+private val HomePreviewDate = LocalDate.of(2026, 12, 27)
 
 @Preview(name = "首页 · 设计稿", showBackground = true, widthDp = 390, heightDp = 686, locale = "zh-rCN")
 @Preview(name = "首页 · 浅色", showBackground = true, showSystemUi = true, widthDp = 390, heightDp = 844, locale = "zh-rCN")

@@ -31,15 +31,15 @@ class AccountingBrowseScreenTest {
     @Before
     fun openBrowse() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .addCallback(AppDatabase.INITIAL_CATEGORIES).build()
         val repository = OfflineAccountRepository(db.accountDao(), db.expenseTopicDao())
         val today = LocalDate.now()
         runBlocking {
-            repository.ensureDefaultCategories()
             val categories = repository.getAllCategories()
             val expense = AccountEntryEntity(
                 "lunch", today, LocalTime.NOON, AccountType.EXPENSE, 3800, "午餐",
-                categories.first { it.name == "餐饮" }.id, null, 1, 1,
+                categories.first { it.name == "餐饮美食" }.id, null, 1, 1,
             )
             db.accountDao().upsertEntry(expense)
             db.accountDao().upsertEntry(

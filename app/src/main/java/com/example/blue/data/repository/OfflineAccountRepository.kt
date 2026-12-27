@@ -1,7 +1,7 @@
 package com.example.blue.data.repository
 
 import com.example.blue.core.util.AmountUtils
-import com.example.blue.data.expenseDefaults
+import com.example.blue.data.defaultsFor
 import com.example.blue.data.local.dao.AccountDao
 import com.example.blue.data.local.dao.ExpenseTopicDao
 import com.example.blue.data.local.entity.AccountCategoryEntity
@@ -158,8 +158,9 @@ class OfflineAccountRepository(
         includeInactive: Boolean,
     ): Flow<List<AccountCategoryEntity>> =
         accountDao.observeCategories(type, includeInactive).map { categories ->
-            if (type != AccountType.EXPENSE) categories else categories.sortedBy { category ->
-                expenseDefaults.keys.indexOf(category.id).takeIf { it >= 0 } ?: Int.MAX_VALUE
+            val order = defaultsFor(type).keys
+            categories.sortedBy { category ->
+                order.indexOf(category.id).takeIf { it >= 0 } ?: Int.MAX_VALUE
             }
         }
 
@@ -196,8 +197,8 @@ class OfflineAccountRepository(
     override suspend fun countCategoryUsage(categoryId: String): Int =
         accountDao.countCategoryUsage(categoryId)
 
-    override suspend fun deleteUnusedExpenseCategory(categoryId: String): Boolean =
-        accountDao.deleteUnusedExpenseCategory(categoryId) == 1
+    override suspend fun deleteUnusedCategory(categoryId: String, type: AccountType): Boolean =
+        accountDao.deleteUnusedCategory(categoryId, type) == 1
 
     override suspend fun setCategoryActive(
         id: String,
@@ -210,10 +211,9 @@ class OfflineAccountRepository(
         )
     }
 
-    override suspend fun ensureDefaultCategories() {
-        val timestamp = System.currentTimeMillis()
-        accountDao.seedCategoriesIfEmpty(defaultCategories(timestamp))
-    }
+    override fun observeCategoryNotices() = accountDao.observeCategoryNotices()
+
+    override suspend fun dismissCategoryNotices(names: List<String>) = accountDao.dismissCategoryNotices(names)
 
     private fun validateFilter(filter: AccountBrowseFilter) {
         require(
@@ -233,39 +233,5 @@ class OfflineAccountRepository(
 
     private companion object {
         const val MAX_PAGE_SIZE = 100
-    }
-}
-
-private fun defaultCategories(timestamp: Long): List<AccountCategoryEntity> {
-
-    val income = listOf("工资", "奖金", "兼职", "理财", "报销", "礼金", "其他")
-
-    return buildList {
-        expenseDefaults.entries.forEachIndexed { index, (id, name) ->
-            add(
-                AccountCategoryEntity(
-                    id = id,
-                    name = name,
-                    type = AccountType.EXPENSE,
-                    isDefault = true,
-                    isActive = true,
-                    createdAt = timestamp + index,
-                    updatedAt = timestamp,
-                ),
-            )
-        }
-        income.forEachIndexed { index, name ->
-            add(
-                AccountCategoryEntity(
-                    id = "default-income-$index",
-                    name = name,
-                    type = AccountType.INCOME,
-                    isDefault = true,
-                    isActive = true,
-                    createdAt = timestamp + index,
-                    updatedAt = timestamp,
-                ),
-            )
-        }
     }
 }

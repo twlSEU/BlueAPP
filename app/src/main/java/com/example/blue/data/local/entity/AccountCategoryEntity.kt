@@ -5,6 +5,9 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.blue.model.AccountType
 
+@Entity(tableName = "category_notices")
+data class CategoryNotice(@PrimaryKey val name: String)
+
 @Entity(
     tableName = "account_categories",
     indices = [Index(value = ["type", "name"], unique = true)],

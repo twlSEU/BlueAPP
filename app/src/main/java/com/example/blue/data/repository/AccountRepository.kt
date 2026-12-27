@@ -111,12 +111,14 @@ interface AccountRepository {
 
     suspend fun countCategoryUsage(categoryId: String): Int
 
-    suspend fun deleteUnusedExpenseCategory(categoryId: String): Boolean
+    suspend fun deleteUnusedCategory(categoryId: String, type: AccountType): Boolean
 
     suspend fun setCategoryActive(
         id: String,
         isActive: Boolean,
     )
 
-    suspend fun ensureDefaultCategories()
+    fun observeCategoryNotices(): Flow<List<String>>
+
+    suspend fun dismissCategoryNotices(names: List<String>)
 }

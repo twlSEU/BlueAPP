@@ -21,9 +21,7 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -209,6 +207,7 @@ internal fun AccountingSummaryCard(
     onToggle: () -> Unit,
 ) {
     val shape = RoundedCornerShape(21.dp)
+    val divider = Color(0xFFA3C3E1)
     fun money(value: Long?) = when {
         hidden -> "••••••"
         value == null -> "—"
@@ -218,41 +217,54 @@ internal fun AccountingSummaryCard(
     Column(
         Modifier.fillMaxWidth()
             .dropShadow(shape, Shadow(14.dp, color = Color(0x1680B7FC), offset = DpOffset(0.dp, 6.dp)))
-            .clip(shape).glacierBackground().border(0.8.dp, Color.White.copy(alpha = 0.7f), shape)
-            .padding(start = 21.dp, end = 14.dp, top = 13.dp, bottom = 19.dp),
+            .clip(shape)
+            .drawWithCache {
+                val gradient = Brush.linearGradient(
+                    0f to Color(0xFFF5FAFE),
+                    0.5f to Color(0xFFDEF0FE),
+                    1f to Color(0xFFBADEFD),
+                    end = Offset(size.width * 0.61f, size.height * 1.58f),
+                )
+                onDrawBehind { drawRect(gradient) }
+            }
+            .border(0.7.dp, Brush.verticalGradient(listOf(Color.White, Color.Transparent)), shape)
+            .padding(horizontal = 19.dp, vertical = 15.dp),
     ) {
         Row(
-            Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onToggle).heightIn(min = 29.dp),
+            Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onToggle)
+                .heightIn(min = 29.dp).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(label, color = BrowseMuted, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.width(7.dp))
+            Text(label, color = BrowseMuted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Spacer(Modifier.width(8.dp))
             Icon(
                 painterResource(if (hidden) R.drawable.ic_browse_hidden else R.drawable.ic_browse_eye),
-                if (hidden) "显示概览金额" else "隐藏概览金额", Modifier.size(19.dp), BrowseMuted,
+                if (hidden) "显示概览金额" else "隐藏概览金额", Modifier.size(20.dp), BrowseMuted,
             )
         }
         if (custom != null) {
             Text(
-                "${custom.start} 至 ${custom.endInclusive}",
+                "${custom.start} 至 ${custom.endInclusive}", Modifier.padding(start = 4.dp),
                 color = BrowseMuted, fontSize = 13.sp, lineHeight = 18.sp,
             )
         }
         Text(
-            money(if (balanceFirst) summary?.balanceInCents else summary?.expenseInCents), Modifier.fillMaxWidth(0.89f),
+            money(if (balanceFirst) summary?.balanceInCents else summary?.expenseInCents),
+            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             color = BrowseText, fontWeight = FontWeight.Bold,
-            fontSize = 38.sp, lineHeight = 46.sp, letterSpacing = (-0.7).sp, maxLines = 1,
-            autoSize = TextAutoSize.StepBased(9.sp, 38.sp),
+            fontSize = 42.sp, lineHeight = 50.sp, letterSpacing = (-0.8).sp, maxLines = 1,
+            autoSize = TextAutoSize.StepBased(9.sp, 42.sp),
         )
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(0.83f), verticalAlignment = Alignment.CenterVertically) {
-            SummaryValue("收入", money(summary?.incomeInCents), Modifier.weight(1f))
-            Spacer(Modifier.padding(horizontal = 13.dp).width(1.dp).height(32.dp).background(Color(0xFFBCD4EF)))
-            if (balanceFirst) {
-                SummaryValue("支出", money(summary?.expenseInCents), Modifier.weight(1.15f))
-            } else {
-                SummaryValue("结余", money(summary?.balanceInCents), Modifier.weight(1.15f))
-            }
+        Spacer(Modifier.height(8.dp))
+        HorizontalDivider(color = divider)
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+            SummaryValue("收入", money(summary?.incomeInCents), Modifier.weight(1f).padding(start = 4.dp, end = 12.dp))
+            Spacer(Modifier.width(1.dp).height(38.dp).background(divider))
+            SummaryValue(
+                if (balanceFirst) "支出" else "结余",
+                money(if (balanceFirst) summary?.expenseInCents else summary?.balanceInCents),
+                Modifier.weight(1f).padding(start = 15.dp),
+            )
         }
     }
 }
@@ -260,52 +272,12 @@ internal fun AccountingSummaryCard(
 @Composable
 private fun SummaryValue(label: String, amount: String, modifier: Modifier) {
     Column(modifier) {
-        Text(label, fontSize = 13.sp, lineHeight = 18.sp, color = BrowseMuted)
+        Text(label, fontSize = 13.5.sp, lineHeight = 19.sp, color = BrowseMuted)
         Text(
-            if (amount.length > 14) amount.replace(",", ",\u200B") else amount, fontWeight = FontWeight.SemiBold, color = BrowseText,
-            maxLines = if (amount.length > 14) 2 else 1, fontSize = 16.sp, lineHeight = 21.sp,
-            autoSize = TextAutoSize.StepBased(8.sp, 16.sp), letterSpacing = 0.sp,
+            if (amount.length > 14) amount.replace(",", ",\u200B") else amount,
+            fontWeight = FontWeight.SemiBold, color = BrowseText,
+            maxLines = if (amount.length > 14) 2 else 1, fontSize = 18.sp, lineHeight = 23.sp,
+            autoSize = TextAutoSize.StepBased(8.sp, 18.sp), letterSpacing = 0.sp,
         )
-    }
-}
-
-// Translucent curves stay anchored to the right edge as the card grows with the text.
-private fun Modifier.glacierBackground() = drawWithCache {
-    val w = size.width
-    val h = size.height
-    val base = Brush.linearGradient(listOf(Color(0xFFF6FAFF), Color(0xFFDCEEFF), Color(0xFFC0DEFF)))
-    val back = Path().apply {
-        moveTo(w * .78f, h)
-        cubicTo(w * .77f, h * .50f, w * .83f, h * .18f, w * .95f, -2f)
-        lineTo(w, -2f)
-        lineTo(w, h)
-    }
-    val middle = Path().apply {
-        moveTo(w * .66f, h)
-        cubicTo(w * .71f, h * .55f, w * .88f, h * .40f, w, h * .24f)
-        lineTo(w, h * .55f)
-        cubicTo(w * .93f, h * .72f, w * .78f, h * .82f, w * .76f, h)
-    }
-    val front = Path().apply {
-        moveTo(w * .60f, h)
-        cubicTo(w * .72f, h * .87f, w * .81f, h * .72f, w, h * .78f)
-        lineTo(w, h)
-    }
-    val ice = Brush.linearGradient(
-        listOf(Color(0xDD83BCFF), Color(0xE6E2F4FF), Color(0xBD83C7FF), Color(0xFFC9E7FF)),
-        Offset(w * .76f, h * .55f), Offset(w, h * .81f),
-    )
-    val blue = Brush.linearGradient(
-        listOf(Color(0xFFB4DCFF), Color(0xEA6BACFF), Color(0xFFB4D9FF)), Offset(w * .68f, h * .75f), Offset(w, h),
-    )
-    val edge = Stroke(1.dp.toPx())
-    onDrawBehind {
-        drawRect(base)
-        drawPath(back, ice, alpha = .68f)
-        drawPath(back, Color.White, style = edge, alpha = .8f)
-        drawPath(middle, ice)
-        drawPath(middle, Color.White, style = edge, alpha = .85f)
-        drawPath(front, blue)
-        drawPath(front, Color.White, style = edge, alpha = .85f)
     }
 }

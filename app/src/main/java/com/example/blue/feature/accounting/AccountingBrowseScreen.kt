@@ -3,6 +3,7 @@ package com.example.blue.feature.accounting
 import android.widget.Toast
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -384,13 +385,20 @@ private fun AccountingBrowseContent(
 }
 
 internal fun browseCategoryIconRes(name: String): Int = when (name) {
-    "餐饮" -> R.drawable.ic_food
-    "交通" -> R.drawable.ic_browse_train
-    "娱乐" -> R.drawable.ic_browse_entertainment
-    "生活用品", "购物" -> R.drawable.ic_shopping
+    "餐饮美食", "餐饮" -> R.drawable.ic_entry_meal
+    "交通出行", "交通" -> R.drawable.ic_entry_train
+    "休闲娱乐", "娱乐" -> R.drawable.ic_browse_entertainment
+    "生活日用", "生活用品", "购物" -> R.drawable.ic_shopping
     "医疗健康" -> R.drawable.ic_browse_health
     "学习办公" -> R.drawable.ic_browse_book
-    "工资", "奖金", "兼职", "理财", "报销", "礼金", "收入" -> R.drawable.ic_wallet
+    "人情往来", "礼金" -> R.drawable.ic_entry_gift
+    "其他支出", "其他" -> R.drawable.ic_entry_other
+    "工资", "收入" -> R.drawable.ic_wallet
+    "兼职" -> R.drawable.ic_entry_briefcase
+    "红包" -> R.drawable.ic_entry_red_packet
+    "理财" -> R.drawable.ic_browse_chart
+    "报销" -> R.drawable.ic_browse_list
+    "奖金" -> R.drawable.ic_browse_spark
     "订阅", "会员" -> R.drawable.ic_browse_spark
     else -> R.drawable.ic_tag
 }
@@ -398,12 +406,13 @@ internal fun browseCategoryIconRes(name: String): Int = when (name) {
 private fun categoryColor(item: AccountEntryWithCategory): Color = when {
     item.entry.type == AccountType.INCOME -> Color(0xFF008760)
     else -> when (item.category.name) {
-        "餐饮" -> Color(0xFFE9710A)
-        "交通" -> BrowseAccent
-        "娱乐", "订阅", "会员" -> Color(0xFF8052CD)
+        "餐饮美食", "餐饮" -> Color(0xFFE9710A)
+        "交通出行", "交通" -> BrowseAccent
+        "休闲娱乐", "娱乐", "订阅", "会员" -> Color(0xFF8052CD)
+        "人情往来" -> Color(0xFFDA547B)
         "医疗健康" -> Color(0xFFE0516A)
         "学习办公" -> Color(0xFF097E9A)
-        "生活用品", "购物" -> Color(0xFFAE6432)
+        "生活日用", "生活用品", "购物" -> Color(0xFFAE6432)
         else -> Color(0xFF586CC9)
     }
 }
@@ -428,23 +437,30 @@ internal fun AccountingEntryRow(
     last: Boolean = true,
     showDate: Boolean = false,
     checked: Boolean? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val entry = item.entry
     val income = entry.type == AccountType.INCOME
     val top = if (first) 15.dp else 0.dp
     val bottom = if (last) 15.dp else 0.dp
     Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().semantics {
-            if (checked != null) {
-                role = Role.Checkbox
-                toggleableState = ToggleableState(checked)
-            }
-        },
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(top, top, bottom, bottom),
         color = if (checked == true) Color(0xFFF4F9FF) else BrowseSurface,
     ) {
-        Column {
+        Column(
+            Modifier.fillMaxWidth().semantics {
+                if (checked != null) {
+                    role = Role.Checkbox
+                    toggleableState = ToggleableState(checked)
+                }
+            }.combinedClickable(
+                onClick = onClick,
+                onClickLabel = if (checked == null) "编辑账目" else null,
+                onLongClick = onLongClick,
+                onLongClickLabel = if (onLongClick != null) "删除账目" else null,
+            ),
+        ) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,

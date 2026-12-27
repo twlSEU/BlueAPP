@@ -14,11 +14,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.blue"
+        applicationId = "com.example.blue.release"
         minSdk = 24
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.47"
+        versionCode = 9
+        versionName = "1.47.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -56,7 +56,7 @@ android {
 room {
     schemaDirectory("$projectDir/schemas")
 }
-0
+
 dependencies {
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     implementation(platform(libs.androidx.compose.bom))

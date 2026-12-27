@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import androidx.core.content.edit
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -23,19 +24,31 @@ internal const val PAYMENT_ACTION = "com.example.blue.OPEN_PAYMENT"
 internal const val CHANNEL = "payment_reminders"
 private const val NOTICE = 421
 internal const val TEST_ID = "test"
+internal const val WALLET_ENABLED_SINCE = "wallet_enabled_since"
+internal const val WALLET_CONNECTED_SINCE = "wallet_connected_since"
 internal fun Context.paymentPrefs() = getSharedPreferences("payment_settings", Context.MODE_PRIVATE)
 internal fun Context.listenerName() = ComponentName(this, PaymentListener::class.java)
 internal fun Context.remindersEnabled() =
+    paymentPrefs().getLong(WALLET_ENABLED_SINCE, 0L) > 0L &&
     packageManager.getComponentEnabledSetting(listenerName()) == PackageManager.COMPONENT_ENABLED_STATE_ENABLED
 
 internal fun Context.setRemindersEnabled(enabled: Boolean) {
+    // The old listener grant did not include vivo Wallet. Require a new in-app opt-in.
+    paymentPrefs().edit {
+        remove(WALLET_CONNECTED_SINCE)
+        if (enabled) putLong(WALLET_ENABLED_SINCE, System.currentTimeMillis())
+        else remove(WALLET_ENABLED_SINCE)
+    }
     packageManager.setComponentEnabledSetting(
         listenerName(),
         if (enabled) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
         PackageManager.DONT_KILL_APP,
     )
-    if (!enabled) {
-        PaymentListener.connected.value = false
+    if (enabled) {
+        reconnectWalletListener(manual = true)
+    } else {
+        setWalletForeground(false)
+        PaymentListener.connection.stop()
         cancelPaymentNotices()
     }
 }
@@ -43,7 +56,7 @@ internal fun Context.setRemindersEnabled(enabled: Boolean) {
 internal fun Context.createPaymentChannel() {
     if (Build.VERSION.SDK_INT >= 26) {
         val channel = NotificationChannel(CHANNEL, "付款记账提醒", NotificationManager.IMPORTANCE_LOW).apply {
-            description = "微信和支付宝付款后的待记账提醒"
+            description = "根据 vivo 钱包的单笔自动记账通知生成待确认提醒"
             setSound(null, null)
             enableVibration(false)
             setShowBadge(false)
@@ -82,8 +95,8 @@ internal fun Context.showPayment(payment: PendingPayment? = null): Boolean {
     val title = if (payment == null) "付款记账提醒 · 测试" else sourceLabel(payment.source) + " · 待记账"
     val body = when {
         payment == null -> "通知可以正常显示，测试不会生成账目"
-        !prefs.getBoolean("details", true) -> "检测到付款，点此核对并记账"
-        else -> listOf("¥" + AmountUtils.formatCents(payment.cents), payment.merchant)
+        !prefs.getBoolean("details", true) -> "收到钱包账单，点此核对记账"
+        else -> listOf("¥" + AmountUtils.formatCents(payment.cents), payment.walletCategory)
             .filter { it.isNotBlank() }.joinToString("  ")
     }
     val builder = NotificationCompat.Builder(this, CHANNEL)
@@ -95,7 +108,7 @@ internal fun Context.showPayment(payment: PendingPayment? = null): Boolean {
     if (payment != null) {
         val ignore = PendingIntent.getBroadcast(this, 0,
             Intent(this, IgnorePaymentReceiver::class.java).setData(uri), flags)
-        builder.addAction(0, "立即记账", open).addAction(0, "忽略", ignore)
+        builder.addAction(0, "核对记账", open).addAction(0, "忽略", ignore)
     }
     getSystemService(NotificationManager::class.java).notify(id, NOTICE, builder.build())
     return true

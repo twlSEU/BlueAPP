@@ -1,103 +1,94 @@
 package com.example.blue.feature.payment
 
 import android.content.Context
-import android.content.SharedPreferences
+import androidx.core.content.edit
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-
-internal const val ENHANCED = "enhanced"
-internal const val NOTIFICATIONS = "listen_notifications"
-internal const val PACKETS = "wechat_sent_packets"
-
-internal fun SharedPreferences.watches(source: String) =
-    source in paymentSources && getBoolean(source, source != TAOBAO)
-
-internal enum class CaptureChannel(val label: String, val key: String) {
-    NOTICE("通知", NOTIFICATIONS), PAGE("页面", ENHANCED)
-}
 
 internal object PaymentDiagnostics {
     private val clock = DateTimeFormatter.ofPattern("HH:mm:ss")
     val recent = MutableStateFlow<List<String>>(emptyList())
 
-    // Only fixed status messages and app labels. Do not retain receipts or node text here.
-    fun record(source: String, channel: CaptureChannel, status: String) {
-        val line = "${LocalTime.now().format(clock)}  ${sourceLabel(source)} · ${channel.label} · $status"
+    // Keep only status and time in memory, never notification contents.
+    fun record(status: String) {
+        val line = "${LocalTime.now().format(clock)}  $status"
         recent.update { (listOf(line) + it).take(6) }
     }
 }
 
-internal data class ReceiptSignal(
-    val source: String,
-    val channel: CaptureChannel,
-    val time: Long,
-    val cents: Long,
-    val merchant: String,
-) {
-    fun samePayment(other: ReceiptSignal): Boolean {
-        if (cents != other.cents || kotlin.math.abs(time - other.time) > 10_000L) return false
-        if (source == other.source && channel == other.channel) return false
-        // Taobao can return from an Alipay checkout. Never combine WeChat with either.
-        if ((source == WECHAT) != (other.source == WECHAT)) return false
-        if ((merchant == "微信红包") != (other.merchant == "微信红包")) return false
-        return merchant == other.merchant || merchant.isBlank() || other.merchant.isBlank() ||
-            (source != other.source && (merchant == "淘宝购物" || other.merchant == "淘宝购物"))
-    }
+internal fun walletDraft(key: String, postedAt: Long, match: PaymentMatch, smart: Boolean): PendingPayment {
+    // A notification may be reposted with an expanded view. Different keys remain distinct bills.
+    val fingerprint = UUID.nameUUIDFromBytes(
+        "$VIVO_WALLET|$key|${match.source}|${match.cents}".toByteArray(),
+    ).toString()
+    return PendingPayment(
+        id = UUID.nameUUIDFromBytes("$fingerprint|$postedAt".toByteArray()).toString(),
+        source = match.source,
+        cents = match.cents,
+        merchant = "",
+        postedAt = postedAt,
+        fingerprint = fingerprint,
+        categoryId = if (smart) PaymentParser.category(match.walletCategory) else "default-expense-9",
+        walletCategory = match.walletCategory,
+    )
 }
 
-internal object PaymentCapture {
-    private val lock = Mutex()
-    private val recent = mutableListOf<ReceiptSignal>()
+internal fun eligibleWalletPost(postedAt: Long, enabledSince: Long, recoveryFrom: Long, now: Long) =
+    enabledSince > 0 && postedAt >= enabledSince && postedAt >= recoveryFrom && postedAt > now - retention
 
-    suspend fun submit(
-        context: Context,
-        source: String,
-        channel: CaptureChannel,
-        eventKey: String,
-        time: Long,
-        match: PaymentMatch,
-    ) {
-        fun status(message: String) = PaymentDiagnostics.record(source, channel, message)
+internal object PaymentCapture {
+    // Finish accepted bills even if the service instance is replaced while Room is writing.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inbox = Mutex()
+
+    fun submit(context: Context, key: String, postedAt: Long, match: PaymentMatch, recovered: Boolean) {
+        scope.launch {
+            inbox.withLock { save(context, key, postedAt, match, recovered) }
+        }
+    }
+
+    suspend fun clearInbox(context: Context) = inbox.withLock {
+        // Move the cutoff before deleting deduplication keys. Clearing must not enable capture.
         val prefs = context.paymentPrefs()
-        fun allowed() = context.remindersEnabled() && prefs.watches(source) &&
-            prefs.getBoolean(channel.key, channel == CaptureChannel.NOTICE) &&
-            (match.merchant != "微信红包" || prefs.getBoolean(PACKETS, false))
+        if (prefs.getLong(WALLET_ENABLED_SINCE, 0L) > 0L) {
+            prefs.edit { putLong(WALLET_ENABLED_SINCE, System.currentTimeMillis() + 1) }
+        }
+        PaymentStore.dao(context).clear()
+        context.cancelPaymentNotices()
+    }
+
+    private suspend fun save(context: Context, key: String, postedAt: Long, match: PaymentMatch, recovered: Boolean) {
+        val prefs = context.paymentPrefs()
+        fun allowed() = prefs.getLong(WALLET_ENABLED_SINCE, 0L) in 1L..postedAt
+        if (!allowed()) return
+        if (match.cents < prefs.getLong("minimum", 1L)) return PaymentDiagnostics.record("低于最低金额")
+
         try {
-            lock.withLock {
-                if (!allowed()) return
-                if (match.cents < prefs.getLong("minimum", 1L)) return status("低于最低金额")
-                val now = System.currentTimeMillis()
-                val signal = ReceiptSignal(source, channel, time, match.cents, match.merchant)
-                recent.removeAll { it.time < now - 10_000L }
-                if (recent.any { it.samePayment(signal) }) return status("已合并重复付款")
-                val dao = PaymentStore.dao(context)
-                val category = if (prefs.getBoolean("smart", true)) {
-                    dao.learned(match.merchant) ?: PaymentParser.category(match.merchant)
-                } else "default-expense-9"
-                val fingerprint = UUID.nameUUIDFromBytes(
-                    "$source|$eventKey|${match.cents}|${match.merchant}".toByteArray(),
-                ).toString()
-                val draft = PendingPayment(
-                    UUID.nameUUIDFromBytes("$fingerprint|$time".toByteArray()).toString(),
-                    source, match.cents, match.merchant, time, fingerprint, category,
-                )
-                if (!allowed()) return
-                if (!dao.enqueue(draft, now)) return status("已过滤重复或过期提醒")
-                recent.add(signal)
-                if (recent.size > 24) recent.removeAt(0)
-                if (allowed() && context.showPayment(draft)) status("已发送提醒")
-                else status("已加入待记账，请检查通知权限")
+            val draft = walletDraft(key, postedAt, match, prefs.getBoolean("smart", true))
+            // The DAO checks duplicates and inserts the draft in one transaction.
+            val inserted = PaymentStore.dao(context).enqueue(draft, System.currentTimeMillis())
+            if (!allowed()) return
+            if (!inserted) {
+                if (!recovered) PaymentDiagnostics.record("已过滤重复或过期提醒")
+                return
             }
+            val origin = if (recovered) "重连补查，" else ""
+            if (context.showPayment(draft)) PaymentDiagnostics.record(origin + "已发送待记账提醒")
+            else PaymentDiagnostics.record(origin + "已加入待记账，请检查通知权限")
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            status("处理失败，请检查待记账列表")
+            PaymentDiagnostics.record("处理失败，请检查待记账列表")
         }
     }
 }

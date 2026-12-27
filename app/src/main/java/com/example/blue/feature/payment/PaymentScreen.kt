@@ -1,13 +1,11 @@
 package com.example.blue.feature.payment
 
 import android.Manifest
-import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
-import android.service.notification.NotificationListenerService
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -15,21 +13,29 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.blue.R
 import com.example.blue.core.util.AmountUtils
 import com.example.blue.data.repository.AccountRepository
 import com.example.blue.feature.accounting.AccountEditorScreen
@@ -39,23 +45,25 @@ import com.example.blue.model.AccountType
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
-private fun Context.accessGranted() = if (Build.VERSION.SDK_INT >= 27) {
-    getSystemService(NotificationManager::class.java).isNotificationListenerAccessGranted(listenerName())
-} else packageName in NotificationManagerCompat.getEnabledListenerPackages(this)
-
 private fun Context.openSettings(intent: Intent) {
     runCatching { startActivity(intent) }.onFailure {
-        val message = if (intent.action == Settings.ACTION_ACCESSIBILITY_SETTINGS) {
-            "请在系统无障碍设置中管理「刘小宝 · 付款页面识别」"
-        } else "请在系统设置中手动管理通知权限"
-        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "请在系统设置中手动管理通知权限", Toast.LENGTH_LONG).show()
     }
+}
+
+private fun Context.openListenerSettings() {
+    if (Build.VERSION.SDK_INT >= 30) {
+        val detail = Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+            .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, listenerName().flattenToString())
+        if (runCatching { startActivity(detail) }.isSuccess) return
+    }
+    openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
 }
 
 @Composable
 private fun pendingPayments(): List<PendingPayment> {
     val context = LocalContext.current
-    val dao = remember { PaymentStore.dao(context) }
+    val dao = remember(context) { PaymentStore.dao(context) }
     var since by remember { mutableLongStateOf(System.currentTimeMillis() - retention) }
     LifecycleResumeEffect(dao) {
         since = System.currentTimeMillis() - retention
@@ -69,25 +77,26 @@ private fun pendingPayments(): List<PendingPayment> {
 @Composable
 internal fun PaymentLink(open: () -> Unit) {
     val context = LocalContext.current
-    val enhanced = context.paymentPrefs().getBoolean(ENHANCED, false)
-    val pageCheck = rememberPageServiceCheck(enhanced)
     val count by remember(context) {
         PaymentStore.dao(context).count(System.currentTimeMillis() - retention)
     }.collectAsStateWithLifecycle(0)
+    val connection by PaymentListener.connection.state.collectAsStateWithLifecycle()
+    val listenerStatus = when {
+        !context.remindersEnabled() -> "未开启"
+        !context.accessGranted() -> "去授权"
+        connection == ListenerState.CONNECTING -> "连接中"
+        connection != ListenerState.CONNECTED -> "待连接"
+        else -> "已连接"
+    }
+    val status = when {
+        count == 0 -> listenerStatus
+        connection == ListenerState.CONNECTED -> "待记账 $count 笔"
+        else -> "$count 笔 · $listenerStatus"
+    }
     Surface(onClick = open, shape = MaterialTheme.shapes.large, color = androidx.compose.ui.graphics.Color.White) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text("付款记账提醒", Modifier.weight(1f), color = RefinedInk, fontWeight = FontWeight.Medium)
-            val status = when {
-                count > 0 -> "待记账 $count 笔"
-                !context.remindersEnabled() -> "未开启"
-                !context.canNotify() -> "检查通知"
-                enhanced && !pageCheck.connected -> "检查无障碍"
-                context.paymentPrefs().getBoolean(NOTIFICATIONS, true) && !context.accessGranted() -> "检查权限"
-                !context.paymentPrefs().getBoolean(NOTIFICATIONS, true) &&
-                    !enhanced -> "已暂停"
-                else -> "已开启"
-            }
             Text("$status  ›", color = RefinedBlue)
         }
     }
@@ -97,39 +106,28 @@ internal fun PaymentLink(open: () -> Unit) {
 internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
     val context = LocalContext.current
     val drafts = pendingPayments()
-    val dao = remember { PaymentStore.dao(context) }
+    val dao = remember(context) { PaymentStore.dao(context) }
+    val hasLegacyRules by remember(dao) { dao.hasLegacyRules() }.collectAsStateWithLifecycle(false)
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(context.remindersEnabled()) }
     var access by remember { mutableStateOf(context.accessGranted()) }
     var notify by remember { mutableStateOf(context.canNotify()) }
     var confirmEnable by rememberSaveable { mutableStateOf(false) }
     var reset by rememberSaveable { mutableStateOf("") }
-    val connected by PaymentListener.connected.collectAsStateWithLifecycle()
+    val connection by PaymentListener.connection.state.collectAsStateWithLifecycle()
+    val foreground by WalletListeningService.active.collectAsStateWithLifecycle()
+    LaunchedEffect(connection, enabled) {
+        if (enabled) access = context.accessGranted()
+    }
     val diagnostics by PaymentDiagnostics.recent.collectAsStateWithLifecycle()
-    val prefs = remember(context) { context.paymentPrefs() }
-    var enhanced by remember { mutableStateOf(prefs.getBoolean(ENHANCED, false)) }
-    val pageCheck = rememberPageServiceCheck(enhanced)
-    var listen by remember { mutableStateOf(prefs.getBoolean(NOTIFICATIONS, true)) }
-    var confirmEnhanced by rememberSaveable { mutableStateOf(false) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         notify = context.canNotify()
     }
-    var lastPageStatus by remember { mutableStateOf(prefs.getString(PaymentPageService.LAST_STATUS, null)) }
-    LifecycleResumeEffect(context, pageCheck) {
-        // Binding and disconnection can both happen while the system settings cover this screen.
-        lastPageStatus = prefs.getString(PaymentPageService.LAST_STATUS, null)
+    LifecycleResumeEffect(context) {
         enabled = context.remindersEnabled()
         access = context.accessGranted()
         notify = context.canNotify()
         onPauseOrDispose { }
-    }
-
-    fun pageSettings() {
-        if (PaymentPageService.status.value == PageServiceStatus.DISCONNECTED) {
-            lastPageStatus = null
-            prefs.edit { remove(PaymentPageService.LAST_STATUS) }
-        }
-        context.openSettings(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
     fun notificationSettings() {
@@ -155,95 +153,47 @@ internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 item("access") {
                     RefinedCard {
-                        Option("开启付款记账提醒", enabled) {
+                        Option("识别 vivo 钱包新通知", enabled) {
                             if (it) confirmEnable = true else {
-                                prefs.edit {
-                                    putBoolean(ENHANCED, false)
-                                    putBoolean(NOTIFICATIONS, true)
-                                }
-                                enhanced = false
-                                listen = true
-                                PaymentDiagnostics.recent.value = emptyList()
                                 context.setRemindersEnabled(false)
+                                PaymentDiagnostics.recent.value = emptyList()
                                 enabled = false
                             }
                         }
-                        Text("标准模式识别系统付款通知。无通知时，可开启增强识别。所有提醒都需要确认保存后才计入账本。",
-                            color = RefinedMuted, style = MaterialTheme.typography.bodySmall)
+                        Text("请先在 vivo 钱包开启自动记账，再到「记账 → 设置 → 记账通知」开启单笔自动记账通知，选择通知条提醒。重连时会补查首次连接后仍留在通知栏里的钱包账单，已消失的通知无法补回。",
+                            color = RefinedInk, style = MaterialTheme.typography.bodyMedium)
                         if (enabled) {
-                            Option("通知监听识别", listen) {
-                                listen = it
-                                prefs.edit { putBoolean(NOTIFICATIONS, it) }
+                            ActionRow("通知使用权", if (access) "已授权" else "去授权") {
+                                context.openListenerSettings()
                             }
-                            if (listen) {
-                                ActionRow("通知读取权限", if (access) "已授权" else "去授权") {
-                                    context.openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                            if (access) {
+                                WalletConnectionStatus(
+                                    state = connection,
+                                    retry = {
+                                        access = context.accessGranted()
+                                        if (access) context.reconnectWalletListener(manual = true)
+                                        else context.openListenerSettings()
+                                    },
+                                    settings = { context.openListenerSettings() },
+                                )
+                                Option("持续监听", foreground) { on ->
+                                    if (on && !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                                        notificationSettings()
+                                    } else if (on && Build.VERSION.SDK_INT >= 26 && !context.statusVisible()) {
+                                        context.openSettings(Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                            putExtra(Settings.EXTRA_CHANNEL_ID, STATUS_CHANNEL)
+                                        })
+                                    } else {
+                                        context.setWalletForeground(on)
+                                    }
                                 }
-                                ActionRow("通知监听服务", if (connected) "已连接" else if (access) "重新连接" else "未授权") {
-                                    if (access && !connected) NotificationListenerService.requestRebind(context.listenerName())
-                                    else context.openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                                }
-                            }
-                            Option("增强识别（无障碍服务）", enhanced) {
-                                if (it) confirmEnhanced = true else {
-                                    enhanced = false
-                                    prefs.edit { putBoolean(ENHANCED, false) }
-                                }
-                            }
-                            if (enhanced) {
-                                ActionRow("付款页面识别", pageCheck.label, ::pageSettings)
-                                val hint = when {
-                                    pageCheck.connected -> "页面受保护、没有明确金额或停留时间过短时可能漏记。"
-                                    pageCheck.selected == true -> "系统已记录开启，但尚未确认服务可用。请在系统设置中检查「刘小宝 · 付款页面识别」。"
-                                    else -> "请在系统无障碍设置中开启「刘小宝 · 付款页面识别」的主开关。"
-                                }
-                                Text(hint,
-                                    color = RefinedMuted, style = MaterialTheme.typography.bodySmall)
-                            }
-                            if (!enhanced && !listen) Text("两个识别通道均已关闭。", color = RefinedCoral)
-                            ActionRow("发送通知与声音", if (notify) "已允许" else "去开启", ::notificationSettings)
-                            OutlinedButton(onClick = {
-                                if (notify) {
-                                    if (!context.showPayment()) notify = false
-                                } else notificationSettings()
-                            }, modifier = Modifier.fillMaxWidth()) { Text("发送测试提醒") }
-                        }
-                    }
-                }
-                if (enabled) item("diagnostics") {
-                    RefinedCard(title = "识别诊断", subtitle = "本次运行最近 6 条，仅显示时间、来源和结果") {
-                        if (enhanced) {
-                            Text("无障碍服务 · ${pageCheck.label}", style = MaterialTheme.typography.bodySmall,
-                                color = if (pageCheck.connected) RefinedMuted else RefinedCoral)
-                            if (!pageCheck.connected) {
-                                Text(pageCheck.detail, style = MaterialTheme.typography.bodySmall, color = RefinedMuted)
-                                lastPageStatus?.let {
-                                    Text("历史记录 · $it", style = MaterialTheme.typography.bodySmall, color = RefinedMuted)
-                                }
+                                Text(
+                                    "开启后在通知栏显示连接状态，有助于减少后台清理，可能增加耗电。关闭后仍可普通监听。若经常断开，可允许${stringResource(R.string.app_name)}自启动，并在最近任务中加锁。",
+                                    color = RefinedInk, style = MaterialTheme.typography.bodySmall,
+                                )
                             }
                         }
-                        if (diagnostics.isEmpty()) {
-                            Text("暂无付款识别记录。测试提醒只检查通知发送，无法验证付款识别。",
-                                style = MaterialTheme.typography.bodySmall, color = RefinedMuted)
-                        }
-                        diagnostics.forEach { line ->
-                            Text(line, style = MaterialTheme.typography.bodySmall, color = RefinedInk)
-                        }
-                    }
-                }
-                item("preferences") {
-                    RefinedCard(title = "识别与隐私") {
-                        Preference(WECHAT, "微信支付")
-                        Preference(ALIPAY, "支付宝")
-                        Preference(TAOBAO, "淘宝付款", default = false)
-                        Preference(PACKETS, "微信发出的红包（需开启微信支付）", default = false)
-                        Preference("smart", "智能分类并记住商户分类")
-                        Preference("details", "通知显示金额和商户")
-                        Preference("private", "锁屏隐藏付款提醒")
-                        MinimumAmount()
-                        Text("默认静默提醒。声音与振动由系统通知设置管理。不识别转账、退款、收到的红包和还款。",
-                            style = MaterialTheme.typography.bodySmall, color = RefinedMuted)
-                        TextButton(onClick = { reset = "清除商户分类记忆" }) { Text("清除商户分类记忆") }
                     }
                 }
                 item("inbox") {
@@ -252,55 +202,78 @@ internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
                             color = RefinedInk, fontWeight = FontWeight.SemiBold)
                         if (drafts.isNotEmpty()) TextButton(onClick = { reset = "清空待记账" }) { Text("清空") }
                     }
-                    Text(if (drafts.isEmpty()) "暂无待记账付款。提醒保留 7 天。" else "仅保留最近 7 天，划掉通知后仍可在此记账。",
-                        color = RefinedMuted, style = MaterialTheme.typography.bodySmall)
+                    Text("待记账保留 7 天。可核对收支方向、补充商户，确认保存后才计入账本。",
+                        color = RefinedInk, style = MaterialTheme.typography.bodySmall)
                 }
                 items(drafts, key = { it.id }) { draft ->
                     RefinedCard {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(draft.label(), Modifier.weight(1f), maxLines = 1,
-                                overflow = TextOverflow.Ellipsis, color = RefinedInk)
-                            Text("¥" + AmountUtils.formatCents(draft.cents), color = RefinedCoral)
-                        }
-                        Text(sourceLabel(draft.source) + "  " + draft.localTime().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")),
-                            color = RefinedMuted, style = MaterialTheme.typography.bodySmall)
+                        Text(draft.label(), color = RefinedInk, fontWeight = FontWeight.Medium)
+                        Text("¥" + AmountUtils.formatCents(draft.cents), color = RefinedInk,
+                            style = MaterialTheme.typography.titleLarge)
+                        val time = draft.localTime().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+                        val origin = if (draft.walletCategory.isNotBlank()) "vivo 钱包通知" else sourceLabel(draft.source)
+                        Text("$origin · $time", color = RefinedInk, style = MaterialTheme.typography.bodySmall)
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                             TextButton(onClick = {
                                 scope.launch { dao.dismiss(draft.id); context.cancelPayment(draft.id) }
                             }) { Text("忽略") }
-                            Button(onClick = { onEdit(draft.id) }) { Text("立即记账") }
+                            Button(onClick = { onEdit(draft.id) }) { Text("核对记账") }
                         }
                     }
+                }
+                if (enabled) {
+                    item("preferences") {
+                        RefinedCard(title = "提醒与隐私") {
+                            ActionRow("发送待记账提醒", if (notify) "已允许" else "去开启", ::notificationSettings)
+                            if (!notify) {
+                                Text("未允许发送提醒时，仍可在待记账列表中查看识别结果。",
+                                    color = RefinedInk, style = MaterialTheme.typography.bodySmall)
+                            }
+                            Preference("details", "提醒显示金额和钱包分类")
+                            Preference("private", "锁屏隐藏提醒")
+                            Preference("smart", "根据钱包分类推荐账本分类")
+                            MinimumAmount()
+                            OutlinedButton(onClick = {
+                                if (!notify) notificationSettings()
+                                else if (!context.showPayment()) notify = false
+                            }, modifier = Modifier.fillMaxWidth()) { Text("发送测试提醒") }
+                            Text("测试仅检查提醒能否显示。关闭识别可停止处理新通知，已存账目不受影响。",
+                                style = MaterialTheme.typography.bodySmall, color = RefinedInk)
+                        }
+                    }
+                    if (diagnostics.isNotEmpty()) item("diagnostics") {
+                        RefinedCard(title = "最近识别记录") {
+                            diagnostics.forEach { line ->
+                                Text(line, style = MaterialTheme.typography.bodySmall, color = RefinedInk)
+                            }
+                        }
+                    }
+                }
+                if (hasLegacyRules) item("legacy") {
+                    TextButton(onClick = { reset = "清除旧版商户分类记忆" }) { Text("清除旧版商户分类记忆") }
                 }
             }
         }
     }
-    if (confirmEnhanced) AlertDialog(
-        onDismissRequest = { confirmEnhanced = false },
-        title = { Text("允许识别付款结果页？") },
-        text = {
-            Text("无障碍权限允许应用读取屏幕内容。刘小宝仅在你选中的微信、支付宝或淘宝出现疑似付款窗口时，短时读取可见文字，提取金额、商户及识别时间，生成本机待记账提醒。\n\n不读取密码输入框，不截图、不自动点击，不保存页面原文或上传数据。可随时在此关闭。")
-        },
-        confirmButton = { TextButton(onClick = {
-            confirmEnhanced = false
-            prefs.edit { putBoolean(ENHANCED, true) }
-            enhanced = true
-            if (!context.checkPageService().connected) pageSettings()
-        }) { Text("同意并开启") } },
-        dismissButton = { TextButton(onClick = { confirmEnhanced = false }) { Text("取消") } },
-    )
     if (confirmEnable) AlertDialog(
         onDismissRequest = { confirmEnable = false },
-        title = { Text("开启付款记账提醒？") },
-        text = { Text("系统通知读取权限允许应用接收其他应用的通知。刘小宝仅处理已选支付应用的付款提示，在本机提取金额、商户和通知时间，不保存通知原文。\n\n开启后，请在系统通知使用权中允许「刘小宝 · 付款记账提醒」，并允许发送通知。可随时关闭。") },
+        title = { Text("允许识别 vivo 钱包通知？") },
+        text = {
+            Text(
+                "系统通知使用权允许应用接收其他应用的通知。请在系统设置中允许「${stringResource(R.string.payment_listener)}」。\n\n" +
+                    "本功能只在本机解析 vivo 钱包新发的自动记账通知，提取金额、来源、分类和通知时间，生成待确认记录。重连时会补查首次连接后仍在通知栏里的钱包账单。不保存通知原文，不上传数据。可随时在此关闭。",
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            )
+        },
         confirmButton = { TextButton(onClick = {
             confirmEnable = false
             context.setRemindersEnabled(true)
             context.createPaymentChannel()
             enabled = true
-            if (!context.accessGranted()) context.openSettings(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            access = context.accessGranted()
+            if (!access) context.openListenerSettings()
             else if (!notify) notificationSettings()
-        }) { Text("开启并设置") } },
+        }) { Text("同意并开启") } },
         dismissButton = { TextButton(onClick = { confirmEnable = false }) { Text("取消") } },
     )
     if (reset.isNotEmpty()) AlertDialog(
@@ -312,8 +285,7 @@ internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
             reset = ""
             scope.launch {
                 if (clearInbox) {
-                    dao.clear()
-                    context.cancelPaymentNotices()
+                    PaymentCapture.clearInbox(context)
                 } else dao.forget()
             }
         }) { Text("确认") } },
@@ -322,8 +294,38 @@ internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
 }
 
 @Composable
+internal fun WalletConnectionStatus(state: ListenerState, retry: () -> Unit, settings: () -> Unit) {
+    val message = when (state) {
+        ListenerState.CONNECTED -> "已连接，等待钱包发送记账通知。"
+        ListenerState.CONNECTING -> "正在连接通知服务，请稍候…"
+        ListenerState.DISCONNECTED -> "通知服务暂未连接，可能漏掉新账单。"
+        ListenerState.FAILED -> "仍未连接。请在系统通知使用权中关闭再开启「${stringResource(R.string.payment_listener)}」，然后返回。"
+    }
+    Text(
+        message,
+        modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        color = RefinedInk,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    when (state) {
+        ListenerState.CONNECTED -> Unit
+        ListenerState.CONNECTING -> LinearProgressIndicator(Modifier.fillMaxWidth())
+        ListenerState.DISCONNECTED, ListenerState.FAILED -> {
+            Button(onClick = retry, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text("重新连接")
+            }
+            if (state == ListenerState.FAILED) {
+                OutlinedButton(onClick = settings, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                    Text("打开通知使用权设置")
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ActionRow(title: String, state: String, click: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clickable(onClick = click).heightIn(min = 48.dp),
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = click).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), color = RefinedInk)
         Text("$state ›", color = RefinedBlue)
@@ -332,9 +334,11 @@ private fun ActionRow(title: String, state: String, click: () -> Unit) {
 
 @Composable
 private fun Option(title: String, value: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
+        .toggleable(value, role = Role.Switch, onValueChange = change),
+        verticalAlignment = Alignment.CenterVertically) {
         Text(title, Modifier.weight(1f), color = RefinedInk)
-        Switch(checked = value, onCheckedChange = change)
+        Switch(checked = value, onCheckedChange = null)
     }
 }
 
@@ -359,6 +363,7 @@ private fun MinimumAmount() {
     val cents = AmountUtils.parseToCents(value)
     OutlinedTextField(value, { value = it }, Modifier.fillMaxWidth(),
         label = { Text("最低提醒金额（元）") }, singleLine = true,
+        supportingText = { Text(if (cents == null) "请输入大于 0 的金额，最多两位小数" else "低于此金额的通知不会生成待记账记录") },
         isError = cents == null, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         trailingIcon = {
             TextButton(enabled = cents != null && cents != saved, onClick = {
@@ -386,7 +391,6 @@ internal fun PaymentEditor(
         context.cancelPayment(id)
         val draft = dao.find(id, System.currentTimeMillis() - retention)
         if (draft != null) {
-            repository.ensureDefaultCategories()
             val valid = repository.getAllCategories().any { it.id == draft.categoryId && it.isActive && it.type == AccountType.EXPENSE }
             payment = if (valid) draft else draft.copy(categoryId = "default-expense-9")
         }
@@ -408,10 +412,6 @@ internal fun PaymentEditor(
                 val inserted = repository.insertPaymentEntry(entry)
                 dao.dismiss(id)
                 context.cancelPayment(id)
-                if (inserted && draft.merchant.isNotBlank() && entry.type == AccountType.EXPENSE &&
-                    context.paymentPrefs().getBoolean("smart", true)) {
-                    dao.learn(MerchantCategory(draft.merchant, entry.categoryId))
-                }
                 inserted
             }
         },

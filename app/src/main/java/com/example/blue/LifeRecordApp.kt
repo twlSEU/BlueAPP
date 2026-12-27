@@ -1,8 +1,15 @@
 package com.example.blue
 
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.rememberNavController
@@ -20,12 +27,6 @@ internal fun LifeRecordApp(
     val application = LocalContext.current.applicationContext as LifeRecordApplication
     val container = application.container
 
-    LaunchedEffect(container) {
-        // Default accounting categories are not needed to draw home. Starting this work
-        // after the first frame avoids competing with cold-start composition and drawing.
-        withFrameNanos { }
-        container.initialize()
-    }
     LaunchedEffect(navController, nightlyRequests) {
         nightlyRequests.collect { action ->
             navController.navigate(action.nightlyRoute()) { launchSingleTop = true }
@@ -44,4 +45,19 @@ internal fun LifeRecordApp(
         container = container,
         modifier = modifier,
     )
+    val accounts = container.accountRepository
+    val notices by remember(accounts) {
+        accounts.observeCategoryNotices()
+    }.collectAsStateWithLifecycle(emptyList())
+    val scope = rememberCoroutineScope()
+    if (notices.isNotEmpty()) {
+        val names = notices
+        val dismiss: () -> Unit = { scope.launch { accounts.dismissCategoryNotices(names) } }
+        AlertDialog(
+            onDismissRequest = dismiss,
+            title = { Text("分类已更新") },
+            text = { Text("自定义分类「${names.joinToString("」「")}」已合并到同名系统默认分类。原有账目和金额均已保留。") },
+            confirmButton = { TextButton(onClick = dismiss) { Text("知道了") } },
+        )
+    }
 }

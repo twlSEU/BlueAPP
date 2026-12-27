@@ -9,7 +9,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,7 +37,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.text.KeyboardOptions
@@ -82,8 +79,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -91,7 +86,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -99,12 +93,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.blue.R
 import com.example.blue.core.util.AmountUtils
-import com.example.blue.data.expenseDefaults
+import com.example.blue.data.defaultsFor
 import com.example.blue.data.retiredExpenseIds
 import com.example.blue.data.local.entity.AccountCategoryEntity
 import com.example.blue.data.local.entity.AccountEntryEntity
@@ -117,7 +109,6 @@ import com.example.blue.data.repository.AccountPeriodSummary
 import com.example.blue.feature.common.AppBackButton
 import com.example.blue.feature.common.AppAnimatedFloatingAction
 import com.example.blue.feature.common.AppDatePickerDialog
-import com.example.blue.feature.common.AppDateTimeSelectorRow
 import com.example.blue.feature.common.AppTimePickerDialog
 import com.example.blue.feature.common.DeleteConfirmationDialog
 import com.example.blue.feature.common.appScaffoldContentWindowInsets
@@ -696,23 +687,20 @@ fun AccountEditorScreen(
         mutableStateOf(defaultAccountEntryDate(initialDate).format(accountDateFormatter))
     }
     var time by rememberSaveable { mutableStateOf((payment?.localTime()?.toLocalTime() ?: LocalTime.now()).format(accountTimeFormatter)) }
-    var note by rememberSaveable { mutableStateOf(payment?.let { sourceLabel(it.source) }.orEmpty()) }
+    var note by rememberSaveable {
+        mutableStateOf(payment?.let {
+            if (it.walletCategory.isBlank()) sourceLabel(it.source) else "vivo 钱包 · ${it.label()}"
+        }.orEmpty())
+    }
     var saving by remember { mutableStateOf(false) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
-    var showOtherCategories by rememberSaveable { mutableStateOf(false) }
     val type = AccountType.valueOf(typeName)
     val allCategories by remember(repository, type, entryId) {
         repository.observeCategories(type, includeInactive = entryId != null)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
     val categories = allCategories.filter { it.isActive || it.id == loaded?.entry?.categoryId }
     val scope = rememberCoroutineScope()
-    val primaryCategories = categories.take(3)
-    val remainingCategories = categories.drop(3)
-
-    LaunchedEffect(type) {
-        showOtherCategories = false
-    }
 
     LaunchedEffect(entryId) {
         if (entryId != null) loaded = repository.observeEntry(entryId).first()
@@ -780,93 +768,39 @@ fun AccountEditorScreen(
         }
     }
 
-    Scaffold(
-        containerColor = AccountingBackground,
-        topBar = {
-            AccountEditorTopBar(
-                title = if (entryId == null) "新增账目" else "编辑账目",
-                onBack = onBack,
-            )
+    AccountEditorForm(
+        title = when {
+            payment != null -> "核对账目"
+            entryId != null -> "编辑账目"
+            else -> "新增账目"
         },
-        bottomBar = { AccountSaveBar(saving = saving, onSave = ::saveEntry) },
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 20.dp, top = 6.dp, end = 20.dp, bottom = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            item(key = "type") {
-                AccountTypeSelector(
-                    selected = type,
-                    onSelected = { typeName = it.name },
-                )
-            }
-            if (payment != null) item(key = "receipt") {
-                Text(
-                    if (possibleDuplicate) "前后 5 分钟内已有同金额支出，请确认是否重复。"
-                    else "根据付款信息预填，时间为通知或页面识别时间，请核对后保存。",
-                    color = if (possibleDuplicate) MaterialTheme.colorScheme.error else AccountingMuted,
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            item(key = "main-form") {
-                AccountEditorFormCard {
-                    AccountAmountField(
-                        value = amount,
-                        onValueChange = { amount = it },
-                    )
-                    AccountEditorTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        placeholder = "账目名称",
-                        leadingIconRes = R.drawable.ic_tag,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    AppDateTimeSelectorRow(
-                        date = date,
-                        time = time,
-                        onSelectDate = { showDatePicker = true },
-                        onSelectTime = { showTimePicker = true },
-                    )
-                }
-            }
-            item(key = "category") {
-                AccountCategorySelectionCard(
-                    categories = primaryCategories,
-                    expandedSelection = remainingCategories.firstOrNull { it.id == categoryId }?.name,
-                    selectedCategoryId = categoryId,
-                    hasMoreCategories = remainingCategories.isNotEmpty(),
-                    onCategorySelected = { categoryId = it.id },
-                    onExpand = { showOtherCategories = true },
-                    onManageCategories = { onManageCategories(type) },
-                )
-            }
-            item(key = "note") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    AccountEditorSectionTitle("备注")
-                    OutlinedTextField(
-                        value = note,
-                        onValueChange = { note = it.take(100) },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("输入备注（可选）") },
-                        minLines = 3,
-                        maxLines = 3,
-                        supportingText = {
-                            Text(
-                                text = "${note.length}/100",
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.End,
-                                color = AccountingMuted,
-                            )
-                        },
-                        shape = RoundedCornerShape(20.dp),
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = AccountingText),
-                        colors = accountEditorTextFieldColors(),
-                    )
-                }
-            }
-        }
-    }
+        type = type,
+        onTypeChange = { typeName = it.name },
+        amount = amount,
+        onAmountChange = { amount = it },
+        name = name,
+        onNameChange = { name = it },
+        date = date.asDate() ?: LocalDate.now(),
+        time = time,
+        onSelectDate = { showDatePicker = true },
+        onSelectTime = { showTimePicker = true },
+        categories = categories.filter { it.type == type },
+        selectedCategoryId = categoryId,
+        onCategorySelected = { categoryId = it },
+        onManageCategories = { onManageCategories(type) },
+        note = note,
+        onNoteChange = { note = it.take(100) },
+        receiptHint = when {
+            payment == null -> null
+            possibleDuplicate -> "前后 5 分钟内已有同金额支出，请确认是否重复。"
+            payment.walletCategory.isNotBlank() -> "时间取自钱包通知，请核对收支方向、金额和时间后保存。"
+            else -> "请核对收支方向、金额和时间后保存。"
+        },
+        possibleDuplicate = possibleDuplicate,
+        saving = saving,
+        onSave = ::saveEntry,
+        onBack = onBack,
+    )
     if (showDatePicker) {
         val selectedDate = date.asDate() ?: LocalDate.now()
         AppDatePickerDialog(
@@ -889,17 +823,6 @@ fun AccountEditorScreen(
             },
         )
     }
-    if (showOtherCategories) {
-        AccountCategoryPickerDialog(
-            categories = remainingCategories,
-            selectedCategoryId = categoryId,
-            onCategorySelected = { category ->
-                categoryId = category.id
-                showOtherCategories = false
-            },
-            onDismiss = { showOtherCategories = false },
-        )
-    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -910,6 +833,7 @@ fun CategoryScreen(
     onBack: () -> Unit,
     onShowMessage: (String, Boolean) -> Unit,
 ) {
+    val categoryTitle = if (type == AccountType.INCOME) "收入分类" else "支出分类"
     val categories by remember(repository, type) {
         repository.observeCategories(type, includeInactive = true)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
@@ -920,13 +844,13 @@ fun CategoryScreen(
     var deleteBusy by remember(type) { mutableStateOf(false) }
 
     fun handleDelete(category: AccountCategoryEntity, confirmed: Boolean) {
-        if (deleteBusy || type != AccountType.EXPENSE) return
+        if (deleteBusy || category.type != type) return
         deleteBusy = true
         scope.launch {
             try {
                 if (confirmed) {
-                    if (repository.deleteUnusedExpenseCategory(category.id)) {
-                        onShowMessage("已删除支出分类“${category.name}”", false)
+                    if (repository.deleteUnusedCategory(category.id, type)) {
+                        onShowMessage("已删除${categoryTitle}“${category.name}”", false)
                     } else {
                         onShowMessage("分类已变化或已有账目，未删除", true)
                     }
@@ -950,7 +874,7 @@ fun CategoryScreen(
 
     deleteTarget?.let { target ->
         DeleteConfirmationDialog(
-            title = "删除支出分类？",
+            title = "删除${categoryTitle}？",
             message = "“${target.name}”下没有账目，确认删除该分类？",
             onDismiss = { deleteTarget = null },
             onConfirm = {
@@ -963,9 +887,7 @@ fun CategoryScreen(
     fun addCategory() {
         val name = newName.trim()
         if (name.isNotBlank()) {
-            val defaultId = if (type == AccountType.EXPENSE) {
-                expenseDefaults.entries.firstOrNull { it.value == name }?.key
-            } else null
+            val defaultId = defaultsFor(type).entries.firstOrNull { it.value == name }?.key
             scope.launch {
                 repository.saveCategory(
                     AccountCategoryEntity(
@@ -987,7 +909,7 @@ fun CategoryScreen(
         containerColor = AccountingBackground,
         topBar = {
             AccountTopBar(
-                title = if (type == AccountType.INCOME) "收入分类" else "支出分类",
+                title = categoryTitle,
                 onBack = onBack,
             )
         },
@@ -1032,9 +954,7 @@ fun CategoryScreen(
                     onActiveChange = { active ->
                         scope.launch { repository.setCategoryActive(category.id, active) }
                     },
-                    onDelete = if (type == AccountType.EXPENSE) {
-                        { handleDelete(category, confirmed = false) }
-                    } else null,
+                    onDelete = { handleDelete(category, confirmed = false) },
                     modifier = Modifier.animateItem(
                         fadeInSpec = tween(180),
                         placementSpec = tween(220),
@@ -1748,34 +1668,6 @@ private fun AccountSectionCard(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun AccountEditorFormCard(content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(28.dp)
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .shadow(
-                elevation = 6.dp,
-                shape = shape,
-                ambientColor = Color(0xFF57758A).copy(alpha = 0.10f),
-                spotColor = Color(0xFF57758A).copy(alpha = 0.14f),
-            )
-            .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFFFFFFFF), Color(0xFFF7FAFE)),
-                ),
-            )
-            .border(1.dp, Color.White.copy(alpha = 0.92f), shape),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 19.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            content = content,
-        )
-    }
-}
-
-@Composable
 private fun AccountSectionTitle(title: String, supportingText: String) {
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(
@@ -1791,463 +1683,6 @@ private fun AccountSectionTitle(title: String, supportingText: String) {
         )
     }
 }
-
-@Composable
-private fun AccountTypeSelector(selected: AccountType, onSelected: (AccountType) -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(28.dp),
-        color = Color(0xFFEFF3F7),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.78f)),
-        shadowElevation = 1.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            AccountTypeOption(
-                label = "支出",
-                selected = selected == AccountType.EXPENSE,
-                iconRes = R.drawable.ic_trending_down,
-                modifier = Modifier.weight(1f),
-                onClick = { onSelected(AccountType.EXPENSE) },
-            )
-            AccountTypeOption(
-                label = "收入",
-                selected = selected == AccountType.INCOME,
-                iconRes = R.drawable.ic_trending_up,
-                modifier = Modifier.weight(1f),
-                onClick = { onSelected(AccountType.INCOME) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun AccountTypeOption(
-    label: String,
-    selected: Boolean,
-    iconRes: Int,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val shape = RoundedCornerShape(24.dp)
-    Box(
-        modifier = modifier
-            .height(48.dp)
-            .shadow(
-                elevation = if (selected) 2.dp else 0.dp,
-                shape = shape,
-                ambientColor = AccountingAccent.copy(alpha = 0.12f),
-                spotColor = AccountingAccent.copy(alpha = 0.18f),
-            )
-            .clip(shape)
-            .background(
-                Brush.horizontalGradient(
-                    colors = if (selected) {
-                        listOf(Color(0xFF6A98EA), AccountingAccent)
-                    } else {
-                        listOf(Color.White, Color.White)
-                    },
-                ),
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                painter = painterResource(iconRes),
-                contentDescription = null,
-                modifier = Modifier.size(17.dp),
-                tint = if (selected) Color.White else AccountingMuted,
-            )
-            Spacer(Modifier.width(7.dp))
-            Text(
-                label,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                color = if (selected) Color.White else AccountingMuted,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AccountCategorySelectionCard(
-    categories: List<AccountCategoryEntity>,
-    selectedCategoryId: String,
-    hasMoreCategories: Boolean,
-    expandedSelection: String? = null,
-    onCategorySelected: (AccountCategoryEntity) -> Unit,
-    onExpand: () -> Unit,
-    onManageCategories: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = AccountingSurface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-    ) {
-        Column(modifier = Modifier.padding(start = 16.dp, top = 8.dp, end = 12.dp, bottom = 16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AccountEditorSectionTitle("分类")
-                Spacer(Modifier.weight(1f))
-                TextButton(
-                    onClick = onManageCategories,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_grid),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = AccountingAccent,
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        "更多",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = AccountingAccent,
-                    )
-                }
-            }
-            if (categories.isEmpty()) {
-                TextButton(onClick = onManageCategories) {
-                    Text("暂无可用分类，点击添加或启用", color = AccountingAccent)
-                }
-                return@Column
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.Top,
-            ) {
-                categories.forEach { category ->
-                    AccountCategoryChip(
-                        category = category,
-                        selected = category.id == selectedCategoryId,
-                        onClick = { onCategorySelected(category) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                repeat((3 - categories.size).coerceAtLeast(0)) {
-                    Spacer(Modifier.weight(1f))
-                }
-                AccountExpandCategoryChip(
-                    enabled = hasMoreCategories,
-                    selection = expandedSelection,
-                    onClick = onExpand,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AccountCategoryChip(
-    category: AccountCategoryEntity,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.height(68.dp),
-        shape = RoundedCornerShape(15.dp),
-        color = if (selected) AccountingAccentSoft else Color(0xF2FFFFFF),
-        border = BorderStroke(
-            1.dp,
-            if (selected) AccountingAccent.copy(alpha = 0.36f) else AccountingBorder.copy(alpha = 0.55f),
-        ),
-        shadowElevation = if (selected) 1.dp else 0.dp,
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_tag),
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = if (selected) AccountingAccent else AccountingMuted,
-            )
-            Text(
-                text = category.name,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selected) AccountingAccent else AccountingText,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun AccountExpandCategoryChip(
-    selection: String?,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = modifier.height(68.dp),
-        shape = RoundedCornerShape(15.dp),
-        color = if (enabled) AccountingAccentSoft.copy(alpha = 0.65f) else Color(0xFFF4F6F8),
-        border = BorderStroke(1.dp, AccountingBorder.copy(alpha = 0.55f)),
-    ) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_arrow_down),
-                contentDescription = "展开其他分类",
-                modifier = Modifier.size(18.dp),
-                tint = if (enabled) AccountingAccent else AccountingMuted.copy(alpha = 0.42f),
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                selection ?: "展开",
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                style = MaterialTheme.typography.bodyMedium,
-                color = if (enabled) AccountingAccent else AccountingMuted.copy(alpha = 0.42f),
-            )
-        }
-    }
-}
-
-@Composable
-private fun AccountCategoryPickerDialog(
-    categories: List<AccountCategoryEntity>,
-    selectedCategoryId: String,
-    onCategorySelected: (AccountCategoryEntity) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-            shape = RoundedCornerShape(28.dp),
-            color = AccountingSurface,
-            shadowElevation = 16.dp,
-            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.86f)),
-        ) {
-            Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 20.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier.size(42.dp).clip(CircleShape).background(AccountingAccentSoft),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_grid),
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                            tint = AccountingAccent,
-                        )
-                    }
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            "选择其他分类",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = AccountingText,
-                        )
-                        Text(
-                            "选择后将自动返回账目表单",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = AccountingMuted,
-                        )
-                    }
-                    TextButton(onClick = onDismiss) {
-                        Text("取消", color = AccountingMuted)
-                    }
-                }
-                Spacer(Modifier.height(16.dp))
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(categories, key = { it.id }) { category ->
-                        val selected = category.id == selectedCategoryId
-                        Surface(
-                            onClick = { onCategorySelected(category) },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (selected) AccountingAccentSoft else Color(0xFFF7F9FB),
-                            border = BorderStroke(
-                                1.dp,
-                                if (selected) {
-                                    AccountingAccent.copy(alpha = 0.36f)
-                                } else {
-                                    AccountingBorder.copy(alpha = 0.7f)
-                                },
-                            ),
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 13.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_tag),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                    tint = if (selected) AccountingAccent else AccountingMuted,
-                                )
-                                Spacer(Modifier.width(10.dp))
-                                Text(
-                                    category.name,
-                                    modifier = Modifier.weight(1f),
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                                    color = if (selected) AccountingAccent else AccountingText,
-                                )
-                                if (selected) {
-                                    Text(
-                                        "已选择",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = AccountingAccent,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AccountEditorSectionTitle(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-        color = AccountingText,
-    )
-}
-
-@Composable
-private fun AccountAmountField(value: String, onValueChange: (String) -> Unit) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        modifier = Modifier.fillMaxWidth().height(72.dp),
-        placeholder = {
-            Text(
-                "输入金额",
-                style = MaterialTheme.typography.titleLarge,
-                color = AccountingMuted.copy(alpha = 0.62f),
-            )
-        },
-        prefix = {
-            Text(
-                "¥",
-                modifier = Modifier.padding(end = 10.dp),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = AccountingAccent,
-            )
-        },
-        trailingIcon = {
-            Icon(
-                painter = painterResource(R.drawable.ic_calculator),
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = AccountingMuted,
-            )
-        },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-        shape = RoundedCornerShape(20.dp),
-        textStyle = MaterialTheme.typography.headlineSmall.copy(
-            fontWeight = FontWeight.SemiBold,
-            color = AccountingText,
-        ),
-        colors = accountEditorTextFieldColors(),
-    )
-}
-
-@Composable
-private fun AccountEditorTextField(
-    value: String,
-    onValueChange: (String) -> Unit,
-    placeholder: String,
-    leadingIconRes: Int,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        modifier = modifier.height(72.dp),
-        shape = RoundedCornerShape(20.dp),
-        color = Color(0xFFF7F9FC),
-        border = BorderStroke(1.dp, Color(0xFFDDE6ED).copy(alpha = 0.82f)),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Icon(
-                painter = painterResource(leadingIconRes),
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = AccountingMuted,
-            )
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                textStyle = MaterialTheme.typography.titleLarge.copy(
-                    color = AccountingText,
-                    fontWeight = FontWeight.Medium,
-                ),
-                cursorBrush = SolidColor(AccountingAccent),
-                decorationBox = { innerTextField ->
-                    Box {
-                        if (value.isEmpty()) {
-                            Text(
-                                text = placeholder,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = AccountingMuted.copy(alpha = 0.62f),
-                                maxLines = 1,
-                            )
-                        }
-                        innerTextField()
-                    }
-                },
-            )
-        }
-    }
-}
-
-@Composable
-private fun accountEditorTextFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedContainerColor = Color(0xFFF5F8FC),
-    unfocusedContainerColor = Color(0xFFF7F9FC),
-    focusedBorderColor = AccountingAccent.copy(alpha = 0.46f),
-    unfocusedBorderColor = Color(0xFFDDE6ED).copy(alpha = 0.82f),
-    focusedLabelColor = AccountingAccent,
-    unfocusedLabelColor = AccountingMuted,
-    cursorColor = AccountingAccent,
-)
 
 @Composable
 private fun AccountTextField(
@@ -2285,8 +1720,8 @@ private fun AccountTextField(
 private fun AccountCategoryCard(
     category: AccountCategoryEntity,
     onActiveChange: (Boolean) -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
-    onDelete: (() -> Unit)? = null,
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
@@ -2302,12 +1737,8 @@ private fun AccountCategoryCard(
                 modifier = Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(AccountingAccentSoft),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    category.name.take(1),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = AccountingAccent,
-                )
+                Icon(painterResource(browseCategoryIconRes(category.name)), null,
+                    modifier = Modifier.size(22.dp), tint = AccountingAccent)
             }
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -2327,16 +1758,7 @@ private fun AccountCategoryCard(
                     color = AccountingMuted,
                 )
             }
-            if (category.isDefault && category.id !in retiredExpenseIds && onDelete == null) {
-                Surface(shape = RoundedCornerShape(10.dp), color = Color(0xFFF0F4F7)) {
-                    Text(
-                        "默认",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = AccountingMuted,
-                    )
-                }
-            } else if (!category.isDefault || category.id in retiredExpenseIds) {
+            if (!category.isDefault || category.id in retiredExpenseIds) {
                 Switch(
                     checked = category.isActive,
                     onCheckedChange = onActiveChange,
@@ -2349,88 +1771,15 @@ private fun AccountCategoryCard(
                     ),
                 )
             }
-            if (onDelete != null) {
-                TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 6.dp)) {
-                    Text("删除", color = AccountingExpense)
-                }
+            TextButton(
+                onClick = onDelete,
+                modifier = Modifier.semantics { contentDescription = "删除${category.name}分类" },
+                contentPadding = PaddingValues(horizontal = 6.dp),
+            ) {
+                Text("删除", color = AccountingExpense)
             }
         }
     }
-}
-
-@Composable
-private fun AccountSaveBar(saving: Boolean, onSave: () -> Unit) {
-    Surface(color = Color.Transparent) {
-        Box(
-            modifier = Modifier
-                .navigationBarsPadding()
-                .padding(start = 20.dp, top = 10.dp, end = 20.dp, bottom = 14.dp)
-                .fillMaxWidth()
-                .height(54.dp)
-                .shadow(
-                    elevation = 4.dp,
-                    shape = RoundedCornerShape(18.dp),
-                    ambientColor = AccountingAccent.copy(alpha = 0.10f),
-                    spotColor = AccountingAccent.copy(alpha = 0.14f),
-                )
-                .clip(RoundedCornerShape(18.dp))
-                .background(
-                    Brush.horizontalGradient(
-                        colors = listOf(Color(0xFF5F91E8), AccountingAccent),
-                    ),
-                )
-                .clickable(enabled = !saving, onClick = onSave),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                if (saving) "正在保存…" else "保存账目",
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White,
-                fontWeight = FontWeight.SemiBold,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun AccountEditorTopBar(title: String, onBack: () -> Unit) {
-    CenterAlignedTopAppBar(
-        title = {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = AccountingText,
-                textAlign = TextAlign.Center,
-            )
-        },
-        navigationIcon = {
-            Box(modifier = Modifier.padding(start = 12.dp), contentAlignment = Alignment.Center) {
-                Surface(
-                    onClick = onBack,
-                    modifier = Modifier.size(38.dp),
-                    shape = CircleShape,
-                    color = Color(0xF5FFFFFF),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.82f)),
-                    shadowElevation = 1.dp,
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_arrow_back),
-                            contentDescription = "返回",
-                            modifier = Modifier.size(18.dp),
-                            tint = AccountingText,
-                        )
-                    }
-                }
-            }
-        },
-        colors = TopAppBarDefaults.topAppBarColors(
-            containerColor = AccountingBackground,
-            scrolledContainerColor = AccountingBackground,
-        ),
-    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2592,122 +1941,6 @@ private fun AccountingYearScreenPreview() {
 }
 
 @Preview(
-    name = "记账 · 新增编辑账目",
-    showBackground = true,
-    showSystemUi = true,
-    widthDp = 390,
-    heightDp = 844,
-)
-@Composable
-private fun AccountEditorScreenPreview() {
-    var type by remember { mutableStateOf(AccountType.EXPENSE) }
-    val categories = remember(type) { accountingPreviewCategories(type) }
-    var selectedCategoryId by remember(type) { mutableStateOf(categories.first().id) }
-    var amount by remember { mutableStateOf("28.60") }
-    var name by remember { mutableStateOf("午餐") }
-    var note by remember { mutableStateOf("和朋友一起吃饭") }
-    var showOtherCategories by remember { mutableStateOf(false) }
-
-    BlueTheme(dynamicColor = false) {
-        Scaffold(
-            containerColor = AccountingBackground,
-            topBar = { AccountEditorTopBar(title = "新增账目", onBack = {}) },
-            bottomBar = { AccountSaveBar(saving = false, onSave = {}) },
-        ) { padding ->
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(start = 20.dp, top = 6.dp, end = 20.dp, bottom = 26.dp),
-                verticalArrangement = Arrangement.spacedBy(20.dp),
-            ) {
-                item {
-                    AccountTypeSelector(selected = type, onSelected = { type = it })
-                }
-                item {
-                    AccountEditorFormCard {
-                        AccountAmountField(value = amount, onValueChange = { amount = it })
-                        AccountEditorTextField(
-                            value = name,
-                            onValueChange = { name = it },
-                            placeholder = "账目名称",
-                            leadingIconRes = R.drawable.ic_tag,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        AppDateTimeSelectorRow(
-                            date = "2026-07-17",
-                            time = "12:30",
-                            onSelectDate = {},
-                            onSelectTime = {},
-                        )
-                    }
-                }
-                item {
-                    AccountCategorySelectionCard(
-                        categories = categories.take(3),
-                        selectedCategoryId = selectedCategoryId,
-                        hasMoreCategories = categories.size > 3,
-                        onCategorySelected = { selectedCategoryId = it.id },
-                        onExpand = { showOtherCategories = true },
-                        onManageCategories = {},
-                    )
-                }
-                item {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        AccountEditorSectionTitle("备注")
-                        OutlinedTextField(
-                            value = note,
-                            onValueChange = { note = it.take(100) },
-                            modifier = Modifier.fillMaxWidth(),
-                            minLines = 3,
-                            maxLines = 3,
-                            supportingText = {
-                                Text(
-                                    "${note.length}/100",
-                                    modifier = Modifier.fillMaxWidth(),
-                                    textAlign = TextAlign.End,
-                                )
-                            },
-                            shape = RoundedCornerShape(20.dp),
-                            colors = accountEditorTextFieldColors(),
-                        )
-                    }
-                }
-            }
-        }
-        if (showOtherCategories) {
-            AccountCategoryPickerDialog(
-                categories = categories.drop(3),
-                selectedCategoryId = selectedCategoryId,
-                onCategorySelected = {
-                    selectedCategoryId = it.id
-                    showOtherCategories = false
-                },
-                onDismiss = { showOtherCategories = false },
-            )
-        }
-    }
-}
-
-@Preview(
-    name = "记账 · 其他分类弹窗",
-    showBackground = true,
-    widthDp = 390,
-    heightDp = 844,
-)
-@Composable
-private fun AccountCategoryPickerDialogPreview() {
-    val categories = accountingPreviewCategories(AccountType.EXPENSE).drop(3)
-    BlueTheme(dynamicColor = false) {
-        Box(Modifier.fillMaxSize().background(AccountingBackground))
-        AccountCategoryPickerDialog(
-            categories = categories,
-            selectedCategoryId = categories.first().id,
-            onCategorySelected = {},
-            onDismiss = {},
-        )
-    }
-}
-
-@Preview(
     name = "记账 · 分类管理",
     showBackground = true,
     showSystemUi = true,
@@ -2767,11 +2000,7 @@ private fun CategoryScreenPreview() {
 }
 
 private fun accountingPreviewCategories(type: AccountType): List<AccountCategoryEntity> {
-    val names = if (type == AccountType.INCOME) {
-        listOf("工资", "奖金", "兼职", "理财", "报销", "礼金", "其他")
-    } else {
-        listOf("餐饮", "交通", "娱乐", "医疗健康", "生活用品", "学习办公", "其他支出")
-    }
+    val names = defaultsFor(type).values
     return names.mapIndexed { index, name -> accountingPreviewCategory(name, type, index) }
 }
 

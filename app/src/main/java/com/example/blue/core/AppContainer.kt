@@ -19,11 +19,6 @@ import com.example.blue.data.repository.SleepRepository
 import com.example.blue.data.repository.TimeRepository
 import com.example.blue.data.repository.RecordRepository
 import com.example.blue.data.repository.OfflineRecordRepository
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 
 interface AppContainer {
     val homeRepository: HomeRepository
@@ -36,14 +31,9 @@ interface AppContainer {
     val timeImageStorage: TimeImageStorage
     val recordRepository: RecordRepository
     val backupManager: BackupManager
-
-    fun initialize()
 }
 
 class DefaultAppContainer(context: Context) : AppContainer {
-    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val initializationStarted = AtomicBoolean(false)
-
     private val database: AppDatabase by lazy {
         Room.databaseBuilder(
             context.applicationContext,
@@ -51,6 +41,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
             AppDatabase.DATABASE_NAME,
         )
             .addMigrations(*AppDatabase.MIGRATIONS)
+            .addCallback(AppDatabase.INITIAL_CATEGORIES)
             .build()
     }
 
@@ -103,12 +94,5 @@ class DefaultAppContainer(context: Context) : AppContainer {
 
     override val accountRepository: AccountRepository by lazy {
         OfflineAccountRepository(accountDao = database.accountDao(), topics = database.expenseTopicDao())
-    }
-
-    override fun initialize() {
-        if (!initializationStarted.compareAndSet(false, true)) return
-        applicationScope.launch {
-            accountRepository.ensureDefaultCategories()
-        }
     }
 }

@@ -18,9 +18,12 @@ data class PendingPayment(
     val postedAt: Long,
     val fingerprint: String,
     val categoryId: String,
+    @ColumnInfo(defaultValue = "''") val walletCategory: String = "",
 ) {
     fun localTime() = Instant.ofEpochMilli(postedAt).atZone(ZoneId.systemDefault()).toLocalDateTime()
-    fun label() = merchant.ifBlank { sourceLabel(source) }
+    fun label() = merchant.ifBlank {
+        listOf(sourceLabel(source), walletCategory).filter { it.isNotBlank() }.joinToString(" · ")
+    }
 }
 
 @Entity(tableName = "merchant_categories")
@@ -47,17 +50,15 @@ internal interface PaymentDao {
     suspend fun purge(cutoff: Long)
 
     // Keep only an opaque event key for deduplication after ignoring or confirming a receipt.
-    @Query("UPDATE pending_payments SET cents = 0, merchant = '', source = '', categoryId = '' WHERE id = :id")
+    @Query("UPDATE pending_payments SET cents = 0, merchant = '', source = '', categoryId = '', walletCategory = '' WHERE id = :id")
     suspend fun dismiss(id: String)
 
     @Query("DELETE FROM pending_payments")
     suspend fun clear()
 
-    @Upsert
-    suspend fun learn(rule: MerchantCategory)
-
-    @Query("SELECT categoryId FROM merchant_categories WHERE merchant = :merchant")
-    suspend fun learned(merchant: String): String?
+    // Old installations can still erase their saved merchant rules. New drafts never use them.
+    @Query("SELECT EXISTS(SELECT 1 FROM merchant_categories)")
+    fun hasLegacyRules(): Flow<Boolean>
 
     @Query("DELETE FROM merchant_categories")
     suspend fun forget()
@@ -72,7 +73,12 @@ internal interface PaymentDao {
 }
 
 // Separate from the ledger and excluded from both Android backup and exported ZIP files.
-@Database(entities = [PendingPayment::class, MerchantCategory::class], version = 1, exportSchema = true)
+@Database(
+    entities = [PendingPayment::class, MerchantCategory::class],
+    version = 2,
+    autoMigrations = [AutoMigration(from = 1, to = 2)],
+    exportSchema = true,
+)
 internal abstract class PaymentStore : RoomDatabase() {
     abstract fun payments(): PaymentDao
 

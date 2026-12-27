@@ -24,8 +24,9 @@ class PaymentStoreTest {
         try {
             val dao = store.payments()
             val now = System.currentTimeMillis()
-            val draft = PendingPayment("a", WECHAT, 900, "超市", now, "key", "default-expense-2")
+            val draft = PendingPayment("a", "微信", 900, "", now, "key", "default-expense-2", "生活用品")
             assertTrue(dao.enqueue(draft, now))
+            assertEquals("微信 · 生活用品", dao.find("a", 0)?.label())
             assertFalse(dao.enqueue(draft.copy(id = "update", postedAt = now + 500), now + 500))
             assertTrue(dao.enqueue(draft.copy(id = "b", fingerprint = "different"), now))
             assertEquals(2, dao.pending(now - retention).first().size)
@@ -36,10 +37,9 @@ class PaymentStoreTest {
             dao.purge(now)
             assertTrue(dao.pending(0).first().isEmpty())
             assertFalse(dao.enqueue(draft, now + retention))
-            dao.learn(MerchantCategory("超市", draft.categoryId))
-            assertEquals(draft.categoryId, dao.learned("超市"))
+            assertFalse(dao.hasLegacyRules().first())
             dao.forget()
-            assertNull(dao.learned("超市"))
+            assertFalse(dao.hasLegacyRules().first())
         } finally {
             store.close()
         }

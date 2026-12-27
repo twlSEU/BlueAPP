@@ -82,7 +82,7 @@ val homeFeatures = listOf(
     ),
     HomeFeature(
         destination = AppDestination.Sleep,
-        iconRes = R.drawable.ic_sleep,
+        iconRes = R.drawable.ic_home_moon,
         accent = FeatureAccent.QUATERNARY,
         primaryAction = HomeAction(
             title = "记一晚",
@@ -92,7 +92,7 @@ val homeFeatures = listOf(
     ),
     HomeFeature(
         destination = AppDestination.Time,
-        iconRes = R.drawable.ic_time,
+        iconRes = R.drawable.ic_home_hourglass,
         accent = FeatureAccent.QUINARY,
         primaryAction = HomeAction(
             title = "去看看",
@@ -107,7 +107,7 @@ val homeFeatures = listOf(
     ),
     HomeFeature(
         destination = AppDestination.Records,
-        iconRes = R.drawable.ic_records,
+        iconRes = R.drawable.ic_home_trend,
         accent = FeatureAccent.TERTIARY,
         primaryAction = HomeAction(
             title = "记数据",

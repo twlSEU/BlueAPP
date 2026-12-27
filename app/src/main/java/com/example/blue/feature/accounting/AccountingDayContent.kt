@@ -291,21 +291,19 @@ private fun DayEntryRow(
     val amountColor = if (income) DayIncome else DayExpense
     val iconColor = when {
         income -> DayIncome
-        item.category.name == "交通" -> Color(0xFF667F9D)
-        item.category.name == "生活用品" -> Color(0xFFD29858)
+        item.category.name == "交通出行" -> Color(0xFF667F9D)
+        item.category.name == "生活日用" -> Color(0xFFD29858)
         else -> DayExpense
     }
     val iconBackground = when {
         income -> Color(0xFFEAF7F1)
-        item.category.name == "交通" -> Color(0xFFECF4FF)
-        item.category.name == "生活用品" -> Color(0xFFFFF4E8)
+        item.category.name == "交通出行" -> Color(0xFFECF4FF)
+        item.category.name == "生活日用" -> Color(0xFFFFF4E8)
         else -> Color(0xFFFFF2EF)
     }
     val icon = when (item.category.name) {
-        "餐饮" -> R.drawable.ic_food
-        "交通" -> if (item.entry.name.contains("单车") || item.entry.name.contains("自行车")) R.drawable.ic_bicycle else R.drawable.ic_transport
-        "生活用品" -> R.drawable.ic_shopping
-        else -> if (income) R.drawable.ic_trending_up else R.drawable.ic_wallet
+        "交通出行", "交通" -> if (item.entry.name.contains("单车") || item.entry.name.contains("自行车")) R.drawable.ic_bicycle else R.drawable.ic_transport
+        else -> browseCategoryIconRes(item.category.name)
     }
     val amount = "${if (income) "+" else "−"} ¥${AmountUtils.formatCents(item.entry.amountInCents)}"
     val longAmount = amount.length > 13

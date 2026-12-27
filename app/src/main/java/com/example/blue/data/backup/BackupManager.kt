@@ -26,6 +26,7 @@ import com.example.blue.data.repository.validateRecordType
 import com.example.blue.data.repository.validateNumericRecord
 import com.example.blue.model.AccountType
 import com.example.blue.data.categoriesForRestore
+import com.example.blue.data.local.entity.CategoryNotice
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -87,6 +88,7 @@ class BackupManager(
         }
         val manifest = JSONObject().apply {
             put("formatVersion", FORMAT_VERSION)
+            put("categoryCatalog", 10)
             put(
                 "appVersion",
                 context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "unknown",
@@ -211,17 +213,25 @@ class BackupManager(
                         database.expenseTopicDao().clear()
                         accountDao.clearAllEntries()
                         accountDao.clearAllCategories()
+                        accountDao.clearCategoryNotices()
                         diaryDao.clearAllDiaries()
                         sleepRecordDao.clearAllRecords()
                         timeDao.clearEvents()
                         timeDao.clearProfile()
                         recordDao.clearTypes()
                     }
-                    categoriesForRestore(
+                    val plan = categoriesForRestore(
                         categories, accountDao.getAllCategories(),
                         legacy = manifest.formatVersion < EXPENSE_CATEGORY_VERSION,
-                    ).forEach { accountDao.upsertCategory(it) }
-                    accounts.forEach { accountDao.upsertEntry(it) }
+                        oldCatalog = manifest.categoryCatalog < 10,
+                        usedIds = accounts.mapTo(mutableSetOf()) { it.categoryId },
+                    )
+                    plan.categories.forEach { accountDao.upsertCategory(it) }
+                    accountDao.addCategoryNotices(plan.promotedNames.map(::CategoryNotice))
+                    accounts.forEach { entry ->
+                        val target = plan.redirects[entry.categoryId]
+                        accountDao.upsertEntry(if (target == null) entry else entry.copy(categoryId = target))
+                    }
                     val topicDao = database.expenseTopicDao()
                     val localTopics = topicDao.exportTopics().associateBy { it.id }
                     for ((topic, exclusions) in topics) {
@@ -618,6 +628,7 @@ class BackupManager(
         require(formatVersion in MIN_SUPPORTED_FORMAT_VERSION..FORMAT_VERSION) { "不支持的备份版本" }
         return ParsedManifest(
             formatVersion = formatVersion,
+            categoryCatalog = json.optInt("categoryCatalog", 0),
             info = BackupInfo(
                 exportedAt = json.getLong("exportedAt"),
                 diaryCount = json.optInt("diaryCount"),
@@ -758,6 +769,7 @@ class BackupManager(
 
     private data class ParsedManifest(
         val formatVersion: Int,
+        val categoryCatalog: Int,
         val info: BackupInfo,
     )
 

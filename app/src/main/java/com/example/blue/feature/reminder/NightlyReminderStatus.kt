@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -37,21 +38,26 @@ internal fun NightlyReminderStatus(surface: Color, body: Color, muted: Color) {
     Surface(
         onClick = { context.openReminderSettings(requestExact = enabled && !exact) },
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp), color = surface,
+        shape = RoundedCornerShape(16.dp), color = surface,
     ) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(21.dp), muted)
-            Column(Modifier.weight(1f)) {
-                Text("每晚记录提醒 · 23:30", fontSize = 15.sp, color = body, fontWeight = FontWeight.SemiBold)
-                Text("写日记、记账、记录睡眠", color = muted, fontSize = 12.sp)
-            }
-            Text(when {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+            val below = maxWidth < 68.dp + 230.dp * LocalDensity.current.fontScale
+            val status = when {
                 !enabled -> "开启通知"
                 !exact -> "允许准时提醒"
                 else -> "已开启"
-            }, color = if (enabled && exact) muted else MaterialTheme.colorScheme.primary, fontSize = 13.sp)
-            Icon(painterResource(R.drawable.ic_home_chevron_right), null, Modifier.size(16.dp), muted)
+            }
+            val statusColor = if (enabled && exact) muted else MaterialTheme.colorScheme.primary
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(painterResource(R.drawable.ic_clock), null, Modifier.size(21.dp), muted)
+                Column(Modifier.weight(1f)) {
+                    Text("每晚记录提醒 · 23:30", fontSize = 15.sp, color = body, fontWeight = FontWeight.SemiBold)
+                    Text("写日记、记账、记录睡眠", color = muted, fontSize = 12.sp, lineHeight = 18.sp)
+                    if (below) Text(status, color = statusColor, fontSize = 13.sp)
+                }
+                if (!below) Text(status, color = statusColor, fontSize = 13.sp)
+                Icon(painterResource(R.drawable.ic_home_chevron_right), null, Modifier.size(16.dp), muted)
+            }
         }
     }
 }

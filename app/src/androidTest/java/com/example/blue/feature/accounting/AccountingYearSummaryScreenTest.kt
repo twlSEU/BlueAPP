@@ -21,16 +21,16 @@ class AccountingYearSummaryScreenTest {
     @Test
     fun trendIsAdditionalAndExistingAnnualCardsRemainReachable() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
+            .addCallback(AppDatabase.INITIAL_CATEGORIES).build()
         try {
             val repo = OfflineAccountRepository(db.accountDao(), db.expenseTopicDao())
             val today = LocalDate.now()
             runBlocking {
-                repo.ensureDefaultCategories()
                 val categories = repo.getAllCategories()
                 val lunch = AccountEntryEntity(
                     "expense", today, LocalTime.NOON, AccountType.EXPENSE, 3800, "午餐",
-                    categories.first { it.name == "餐饮" }.id, null, 0, 0,
+                    categories.first { it.name == "餐饮美食" }.id, null, 0, 0,
                 )
                 db.accountDao().upsertEntry(lunch)
                 db.accountDao().upsertEntry(

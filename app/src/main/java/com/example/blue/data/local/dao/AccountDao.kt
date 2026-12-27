@@ -7,6 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Upsert
 import com.example.blue.data.local.entity.AccountCategoryEntity
+import com.example.blue.data.local.entity.CategoryNotice
 import com.example.blue.data.local.entity.AccountEntryEntity
 import com.example.blue.data.local.entity.AccountEntryWithCategory
 import com.example.blue.model.AccountType
@@ -322,30 +323,21 @@ interface AccountDao {
     suspend fun insertCategories(categories: List<AccountCategoryEntity>)
 
     @Query("UPDATE account_categories SET isActive = :isActive, updatedAt = :updatedAt WHERE id = :id " +
-        "AND (isDefault = 0 OR id IN ('default-expense-3', 'default-expense-7', 'default-expense-8'))")
+        "AND (isDefault = 0 OR id IN ('default-expense-3', 'default-expense-7'))")
     suspend fun setCategoryActive(
         id: String,
         isActive: Boolean,
         updatedAt: Long,
     ): Int
 
-    @Query("SELECT EXISTS(SELECT 1 FROM account_categories)")
-    suspend fun hasCategories(): Boolean
-
-    @Transaction
-    suspend fun seedCategoriesIfEmpty(categories: List<AccountCategoryEntity>) {
-        // Missing expense defaults can be intentional deletions, including the last expense.
-        if (!hasCategories()) insertCategories(categories)
-    }
-
     @Query(
         """
         DELETE FROM account_categories
-        WHERE id = :categoryId AND type = 'EXPENSE'
+        WHERE id = :categoryId AND type = :type
           AND NOT EXISTS (SELECT 1 FROM account_entries WHERE categoryId = :categoryId)
         """,
     )
-    suspend fun deleteUnusedExpenseCategory(categoryId: String): Int
+    suspend fun deleteUnusedCategory(categoryId: String, type: AccountType): Int
 
     @Query("SELECT COUNT(*) FROM account_entries WHERE categoryId = :categoryId")
     suspend fun countCategoryUsage(categoryId: String): Int
@@ -364,4 +356,16 @@ interface AccountDao {
 
     @Query("DELETE FROM account_categories")
     suspend fun clearAllCategories()
+
+    @Query("SELECT name FROM category_notices ORDER BY name")
+    fun observeCategoryNotices(): Flow<List<String>>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun addCategoryNotices(notices: List<CategoryNotice>)
+
+    @Query("DELETE FROM category_notices WHERE name IN (:names)")
+    suspend fun dismissCategoryNotices(names: List<String>)
+
+    @Query("DELETE FROM category_notices")
+    suspend fun clearCategoryNotices()
 }

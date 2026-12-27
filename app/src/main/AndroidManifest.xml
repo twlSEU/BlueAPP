@@ -8,6 +8,8 @@
         tools:ignore="ProtectedPermissions" />
 
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
 
@@ -32,16 +34,12 @@
             </intent-filter>
         </service>
         <service
-            android:name=".feature.payment.PaymentPageService"
-            android:exported="true"
-            android:label="@string/payment_page_service"
-            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
-            <intent-filter>
-                <action android:name="android.accessibilityservice.AccessibilityService" />
-            </intent-filter>
-            <meta-data
-                android:name="android.accessibilityservice"
-                android:resource="@xml/payment_page_service" />
+            android:name=".feature.payment.WalletListeningService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled hands-free vivo Wallet bill capture. Shows live listener status and controls to reconnect or end the foreground session." />
         </service>
         <receiver android:name=".feature.payment.IgnorePaymentReceiver" android:exported="false" />
         <receiver android:name=".feature.reminder.NightlyReminderReceiver" android:exported="false">

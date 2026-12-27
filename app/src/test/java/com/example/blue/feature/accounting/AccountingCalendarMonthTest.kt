@@ -15,6 +15,29 @@ import org.junit.Test
 
 class AccountingCalendarMonthTest {
     @Test
+    fun removingLastEntryOfSelectedDayRecomputesMonthWithoutAffectingOtherDates() {
+        val date = LocalDate.of(2026, 12, 26)
+        val previous = date.minusDays(1)
+        val rows = listOf(
+            entry("午餐", date, 3800),
+            entry("下午茶", date, 1500),
+            entry("工资", previous, 20000, AccountType.INCOME),
+        )
+        val remaining = rows.filterNot { it.entry.id == "午餐" }
+        val month = AccountingCalendarMonth(remaining)
+        assertEquals(1500L, month.daily.getValue(date).expenseInCents)
+        assertEquals(1500L, month.summary.expenseInCents)
+        assertEquals(18500L, month.summary.balanceInCents)
+        val afterLast = AccountingCalendarMonth(remaining.filterNot { it.entry.id == "下午茶" })
+        assertNull(afterLast.entriesByDate[date])
+        assertNull(afterLast.daily[date])
+        assertEquals(1, afterLast.summary.recordDays)
+        assertEquals(1, afterLast.summary.entryCount)
+        assertEquals(0L, afterLast.summary.largestExpenseInCents)
+        assertEquals(20000L, afterLast.summary.incomeInCents)
+    }
+
+    @Test
     fun incomeDoesNotReduceExpenseAndDailyRowsStayInOrder() {
         val date = LocalDate.of(2026, 12, 26)
         val data = AccountingCalendarMonth(

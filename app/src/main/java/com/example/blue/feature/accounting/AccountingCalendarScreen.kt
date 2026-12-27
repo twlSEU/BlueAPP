@@ -1,5 +1,6 @@
 package com.example.blue.feature.accounting
 
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -35,15 +37,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.blue.R
 import com.example.blue.core.util.AmountUtils
 import com.example.blue.data.repository.AccountRepository
+import com.example.blue.feature.common.DeleteConfirmationDialog
 import com.example.blue.feature.payment.PaymentLink
 import com.example.blue.model.AccountSummary
 import com.example.blue.model.AccountType
 import com.example.blue.ui.theme.BlueTheme
 import java.time.LocalDate
 import java.time.YearMonth
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 
 private val ExpenseShades = listOf(
     Color(0xFFEAF3FD), Color(0xFFDCEBFC), Color(0xFFCBE1FC), Color(0xFFADCEFA), Color(0xFF5C80AF),
@@ -78,6 +83,34 @@ internal fun AccountingCalendarScreen(
         }
     }
     val date = selected ?: data?.daily?.keys?.maxOrNull() ?: month.atDay(1)
+    var deleteId by remember(date) { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    deleteId?.let { id ->
+        val entry = data?.entriesByDate?.get(date)?.firstOrNull { it.entry.id == id }?.entry
+        if (entry != null) {
+            val type = if (entry.type == AccountType.INCOME) "收入" else "支出"
+            DeleteConfirmationDialog(
+                title = "删除账目？",
+                message = "“${entry.name}” · $type ¥${AmountUtils.formatCents(entry.amountInCents)}\n删除后将无法恢复。",
+                onDismiss = { deleteId = null },
+                onConfirm = {
+                    if (deleteId == id) {
+                        deleteId = null
+                        scope.launch {
+                            try {
+                                repository.deleteEntry(id)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                Toast.makeText(context, "删除账目失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                },
+            )
+        }
+    }
     if (showPicker) {
         CalendarMonthPicker(
             month = month, today = today,
@@ -107,6 +140,7 @@ internal fun AccountingCalendarScreen(
         onAdd = { onAddEntry(date) },
         onOpenDay = { onOpenDay(date) },
         onOpenEntry = onOpenEntry,
+        onRequestDelete = { deleteId = it },
     )
 }
 
@@ -120,6 +154,7 @@ private fun AccountingCalendarContent(
     onAdd: () -> Unit,
     onOpenDay: () -> Unit,
     onOpenEntry: (String) -> Unit,
+    onRequestDelete: (String) -> Unit,
 ) {
     var hidden by rememberSaveable { mutableStateOf(false) }
     val entries = data?.entriesByDate?.get(date).orEmpty()
@@ -168,6 +203,7 @@ private fun AccountingCalendarContent(
                     AccountingEntryRow(
                         item = item, first = index == 0, last = index == entries.lastIndex,
                         onClick = { onOpenEntry(item.entry.id) },
+                        onLongClick = { onRequestDelete(item.entry.id) },
                     )
                 }
             }
@@ -416,7 +452,7 @@ private fun AccountingCalendarPreview() {
     }
     BlueTheme(darkTheme = false) {
         AccountingPager {
-            AccountingCalendarContent(date, date, AccountingCalendarMonth(sample), {}, {}, {}, {}, {})
+            AccountingCalendarContent(date, date, AccountingCalendarMonth(sample), {}, {}, {}, {}, {}, {})
         }
     }
 }

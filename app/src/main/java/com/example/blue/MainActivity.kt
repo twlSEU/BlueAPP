@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.edit
 import com.example.blue.feature.payment.PAYMENT_ACTION
 import com.example.blue.feature.payment.TEST_ID
+import com.example.blue.feature.payment.reconnectWalletListener
+import com.example.blue.feature.payment.resumeWalletForeground
 import com.example.blue.feature.reminder.NightlyAction
 import com.example.blue.feature.reminder.nightlyPrefs
 import com.example.blue.feature.reminder.syncNightlyReminder
@@ -48,6 +50,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        reconnectWalletListener()
+        resumeWalletForeground()
         syncNightlyReminder()
     }
 

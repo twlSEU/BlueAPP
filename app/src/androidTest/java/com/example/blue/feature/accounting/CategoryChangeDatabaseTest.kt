@@ -19,40 +19,53 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class CategoryChangeDatabaseTest {
     @Test
-    fun onlyUnusedExpensesCanBeDeletedAndDefaultsStayDeleted() = runBlocking {
+    fun onlyUnusedCategoriesCanBeDeletedAndDefaultsStayDeleted() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        val file = "category-deletion-${java.util.UUID.randomUUID()}.db"
+        fun open() = Room.databaseBuilder(context, AppDatabase::class.java, file)
+            .addCallback(AppDatabase.INITIAL_CATEGORIES).build()
         try {
-            val dao = db.accountDao()
-            val repo = OfflineAccountRepository(dao, db.expenseTopicDao())
-            repo.ensureDefaultCategories()
-            val initial = dao.getAllCategories()
-            val expenses = initial.filter { it.type == AccountType.EXPENSE }
-            val income = initial.filter { it.type == AccountType.INCOME }
-            assertFalse(repo.deleteUnusedExpenseCategory(income.first().id))
-            val custom = AccountCategoryEntity("custom", "话费", AccountType.EXPENSE, false, false, 1, 1)
-            repo.saveCategory(custom)
-            assertEquals(0, repo.countCategoryUsage(custom.id))
+            val db = open()
+            try {
+                val dao = db.accountDao()
+                val repo = OfflineAccountRepository(dao, db.expenseTopicDao())
+                val initial = dao.getAllCategories()
+                for (type in AccountType.entries) {
+                    val defaults = initial.filter { it.type == type }
+                    val target = defaults.first().id
+                    val wrongType = AccountType.entries.first { it != type }
+                    assertFalse(repo.deleteUnusedCategory(target, wrongType))
+                    val custom = AccountCategoryEntity("custom", "测试", type, false, false, 1, 1)
+                    repo.saveCategory(custom)
+                    assertEquals(0, repo.countCategoryUsage(custom.id))
 
-            // A historical entry arrives between the initial check and final confirmation.
-            val entry = AccountEntryEntity("old", LocalDate.of(2019, 1, 1), LocalTime.NOON,
-                AccountType.EXPENSE, 2800, "充值", custom.id, null, 1, 1)
-            dao.upsertEntry(entry)
-            assertFalse(repo.deleteUnusedExpenseCategory(custom.id))
-            assertEquals(1, repo.countCategoryUsage(custom.id))
-            assertEquals(entry, dao.getAllEntries().single())
+                    // An entry arrives between the initial check and final confirmation.
+                    val entry = AccountEntryEntity("old", LocalDate.of(2019, 1, 1), LocalTime.NOON,
+                        type, 2800, "测试", custom.id, null, 1, 1)
+                    dao.upsertEntry(entry)
+                    assertFalse(repo.deleteUnusedCategory(custom.id, type))
+                    assertEquals(1, repo.countCategoryUsage(custom.id))
+                    assertEquals(entry, dao.getAllEntries().single())
 
-            val target = expenses.first().id
-            dao.upsertEntry(entry.copy(categoryId = target))
-            assertTrue(repo.deleteUnusedExpenseCategory(custom.id))
-            assertFalse(repo.deleteUnusedExpenseCategory(custom.id))
-            assertFalse(repo.deleteUnusedExpenseCategory(target))
-            repo.deleteEntry(entry.id)
-            expenses.forEach { assertTrue(repo.deleteUnusedExpenseCategory(it.id)) }
-            repo.ensureDefaultCategories()
-            assertEquals(income.toSet(), dao.getAllCategories().toSet())
+                    dao.upsertEntry(entry.copy(categoryId = target))
+                    assertTrue(repo.deleteUnusedCategory(custom.id, type))
+                    assertFalse(repo.deleteUnusedCategory(custom.id, type))
+                    assertFalse(repo.deleteUnusedCategory(target, type))
+                    repo.deleteEntry(entry.id)
+                    defaults.forEach { assertTrue(repo.deleteUnusedCategory(it.id, type)) }
+                    assertTrue(dao.getAllCategories().none { it.type == type })
+                }
+            } finally {
+                db.close()
+            }
+            val reopened = open()
+            try {
+                assertTrue(reopened.accountDao().getAllCategories().isEmpty())
+            } finally {
+                reopened.close()
+            }
         } finally {
-            db.close()
+            context.deleteDatabase(file)
         }
     }
 

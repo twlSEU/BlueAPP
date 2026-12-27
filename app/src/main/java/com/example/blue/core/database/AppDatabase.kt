@@ -5,6 +5,10 @@ import androidx.room.RoomDatabase
 import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import com.example.blue.data.availableCategoryName
+import com.example.blue.data.defaultsFor
+import com.example.blue.data.expensesV10
+import com.example.blue.data.incomeV10
+import com.example.blue.data.retiredIncomeV10
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.blue.data.local.dao.ExpenseTopicDao
 import com.example.blue.data.local.entity.ExpenseTopic
@@ -18,6 +22,7 @@ import com.example.blue.data.local.dao.RecordDao
 import com.example.blue.data.local.entity.RecordTypeEntity
 import com.example.blue.data.local.entity.NumericRecordEntity
 import com.example.blue.data.local.entity.AccountCategoryEntity
+import com.example.blue.data.local.entity.CategoryNotice
 import com.example.blue.data.local.entity.AccountEntryEntity
 import com.example.blue.data.local.entity.DiaryEntity
 import com.example.blue.data.local.entity.DiaryImageEntity
@@ -25,6 +30,7 @@ import com.example.blue.data.local.entity.DiaryMoodEntity
 import com.example.blue.data.local.entity.SleepRecordEntity
 import com.example.blue.data.local.entity.TimeEventEntity
 import com.example.blue.data.local.entity.TimeProfileEntity
+import com.example.blue.model.AccountType
 
 @Database(
     entities = [
@@ -35,13 +41,14 @@ import com.example.blue.data.local.entity.TimeProfileEntity
         ExpenseTopic::class,
         TopicExclusion::class,
         AccountCategoryEntity::class,
+        CategoryNotice::class,
         SleepRecordEntity::class,
         TimeProfileEntity::class,
         TimeEventEntity::class,
         RecordTypeEntity::class,
         NumericRecordEntity::class,
     ],
-    version = 9,
+    version = 10,
     exportSchema = true,
 )
 @TypeConverters(DatabaseConverters::class)
@@ -62,6 +69,22 @@ abstract class AppDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "life_record.db"
+
+        // An empty category list can be intentional after users delete the last category.
+        val INITIAL_CATEGORIES = object : RoomDatabase.Callback() {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                val now = System.currentTimeMillis()
+                for (type in AccountType.entries) {
+                    defaultsFor(type).entries.forEachIndexed { index, (id, name) ->
+                        db.execSQL(
+                            """INSERT INTO account_categories(id,name,type,isDefault,isActive,createdAt,updatedAt)
+                               VALUES (?,?,?,1,1,?,?)""",
+                            arrayOf<Any>(id, name, type.name, now + index, now),
+                        )
+                    }
+                }
+            }
+        }
 
         private val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -242,6 +265,55 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE category_notices (name TEXT NOT NULL PRIMARY KEY)")
+                for (id in retiredIncomeV10) {
+                    db.execSQL(
+                        """DELETE FROM account_categories WHERE type='INCOME' AND id=? AND isDefault=1
+                           AND NOT EXISTS (SELECT 1 FROM account_entries WHERE categoryId=?)""",
+                        arrayOf(id, id),
+                    )
+                    db.execSQL(
+                        "UPDATE account_categories SET isDefault=0 WHERE type='INCOME' AND id=? AND isDefault=1",
+                        arrayOf(id),
+                    )
+                }
+                promoteDefaults(db, "EXPENSE", expensesV10)
+                promoteDefaults(db, "INCOME", incomeV10)
+            }
+
+            private fun promoteDefaults(db: SupportSQLiteDatabase, type: String, defaults: Map<String, String>) {
+                val names = mutableMapOf<String, String>()
+                db.query("SELECT id, name FROM account_categories WHERE type=?", arrayOf(type)).use { rows ->
+                    while (rows.moveToNext()) names[rows.getString(1)] = rows.getString(0)
+                }
+                val now = System.currentTimeMillis()
+                for ((id, name) in defaults) {
+                    val previous = names[name]?.takeIf { it != id }
+                    if (previous != null) {
+                        // Free the unique (type, name) first, keeping the referenced category alive.
+                        val temporary = availableCategoryName(name, names.keys)
+                        db.execSQL("UPDATE account_categories SET name=? WHERE id=?", arrayOf(temporary, previous))
+                        db.execSQL("INSERT OR IGNORE INTO category_notices(name) VALUES (?)", arrayOf(name))
+                    }
+                    db.execSQL(
+                        """INSERT OR IGNORE INTO account_categories(id,name,type,isDefault,isActive,createdAt,updatedAt)
+                           VALUES (?,?,?,1,1,?,?)""", arrayOf<Any>(id, name, type, now, now),
+                    )
+                    db.execSQL(
+                        "UPDATE account_categories SET name=?, isDefault=1, isActive=1 WHERE id=? AND type=?",
+                        arrayOf(name, id, type),
+                    )
+                    if (previous != null) {
+                        // Do not replace account_entries: their IDs are referenced by expense topics.
+                        db.execSQL("UPDATE account_entries SET categoryId=? WHERE categoryId=?", arrayOf(id, previous))
+                        db.execSQL("DELETE FROM account_categories WHERE id=?", arrayOf(previous))
+                    }
+                }
+            }
+        }
+
         val MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -251,6 +323,7 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_6_7,
             MIGRATION_7_8,
             MIGRATION_8_9,
+            MIGRATION_9_10,
         )
     }
 }
