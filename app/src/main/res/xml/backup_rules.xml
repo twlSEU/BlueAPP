@@ -8,6 +8,7 @@
 <full-backup-content>
         <exclude domain="database" path="payment_inbox.db"/>
         <exclude domain="sharedpref" path="payment_settings.xml"/>
+        <exclude domain="sharedpref" path="auto_sleep.xml"/>
     <!--
    <include domain="sharedpref" path="."/>
    <exclude domain="sharedpref" path="device.xml"/>

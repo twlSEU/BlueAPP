@@ -38,7 +38,6 @@ import com.example.blue.R
 import com.example.blue.core.util.AmountUtils
 import com.example.blue.data.repository.AccountRepository
 import com.example.blue.feature.common.DeleteConfirmationDialog
-import com.example.blue.feature.payment.PaymentLink
 import com.example.blue.model.AccountSummary
 import com.example.blue.model.AccountType
 import com.example.blue.ui.theme.BlueTheme
@@ -64,7 +63,6 @@ internal fun AccountingCalendarScreen(
     onOpenEntry: (String) -> Unit,
     onOpenDay: (LocalDate) -> Unit,
     onOpenArchive: () -> Unit,
-    onOpenPayments: () -> Unit,
 ) {
     val today = LocalDate.now()
     var month by rememberSaveable { mutableStateOf(YearMonth.from(today)) }
@@ -123,10 +121,6 @@ internal fun AccountingCalendarScreen(
             onOpenArchive = {
                 showPicker = false
                 onOpenArchive()
-            },
-            onOpenPayments = {
-                showPicker = false
-                onOpenPayments()
             },
         )
     }
@@ -383,7 +377,6 @@ private fun CalendarMonthPicker(
     onDismiss: () -> Unit,
     onSelect: (YearMonth) -> Unit,
     onOpenArchive: () -> Unit,
-    onOpenPayments: () -> Unit,
 ) {
     var year by rememberSaveable { mutableIntStateOf(month.year) }
     ModalBottomSheet(
@@ -429,7 +422,6 @@ private fun CalendarMonthPicker(
                 Text("按年查看", Modifier.weight(1f), color = BrowseText, fontWeight = FontWeight.Medium)
                 Icon(painterResource(R.drawable.ic_home_chevron_right), null, Modifier.size(14.dp, 20.dp), BrowseMuted)
             }
-            PaymentLink(onOpenPayments)
         }
     }
 }

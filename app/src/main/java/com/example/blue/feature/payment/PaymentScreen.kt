@@ -74,32 +74,32 @@ private fun pendingPayments(): List<PendingPayment> {
     return drafts
 }
 
+internal data class PaymentSettingsStatus(val label: String, val pendingCount: Int)
+
 @Composable
-internal fun PaymentLink(open: () -> Unit) {
+internal fun paymentSettingsStatus(): PaymentSettingsStatus {
     val context = LocalContext.current
-    val count by remember(context) {
-        PaymentStore.dao(context).count(System.currentTimeMillis() - retention)
+    var since by remember { mutableLongStateOf(System.currentTimeMillis() - retention) }
+    var enabled by remember { mutableStateOf(context.remindersEnabled()) }
+    var access by remember { mutableStateOf(enabled && context.accessGranted()) }
+    LifecycleResumeEffect(context) {
+        since = System.currentTimeMillis() - retention
+        enabled = context.remindersEnabled()
+        access = enabled && context.accessGranted()
+        onPauseOrDispose { }
+    }
+    val count by remember(context, since) {
+        PaymentStore.dao(context).count(since)
     }.collectAsStateWithLifecycle(0)
     val connection by PaymentListener.connection.state.collectAsStateWithLifecycle()
-    val listenerStatus = when {
-        !context.remindersEnabled() -> "未开启"
-        !context.accessGranted() -> "去授权"
+    val status = when {
+        !enabled -> "未开启"
+        !access -> "去授权"
         connection == ListenerState.CONNECTING -> "连接中"
         connection != ListenerState.CONNECTED -> "待连接"
         else -> "已连接"
     }
-    val status = when {
-        count == 0 -> listenerStatus
-        connection == ListenerState.CONNECTED -> "待记账 $count 笔"
-        else -> "$count 笔 · $listenerStatus"
-    }
-    Surface(onClick = open, shape = MaterialTheme.shapes.large, color = androidx.compose.ui.graphics.Color.White) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Text("付款记账提醒", Modifier.weight(1f), color = RefinedInk, fontWeight = FontWeight.Medium)
-            Text("$status  ›", color = RefinedBlue)
-        }
-    }
+    return PaymentSettingsStatus(status, count)
 }
 
 @Composable
@@ -147,7 +147,7 @@ internal fun PaymentScreen(onEdit: (String) -> Unit, back: () -> Unit) {
             Uri.parse("package:${context.packageName}")))
     }
 
-    Scaffold(containerColor = RefinedBackground, topBar = { RefinedTopBar("付款记账提醒", back) }) { pad ->
+    Scaffold(containerColor = RefinedBackground, topBar = { RefinedTopBar("自动记账设置", back) }) { pad ->
         Box(Modifier.fillMaxSize().padding(pad), contentAlignment = Alignment.TopCenter) {
             LazyColumn(Modifier.widthIn(max = 600.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)) {

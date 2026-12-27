@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import com.example.blue.MainActivity
 import com.example.blue.R
+import com.example.blue.core.util.scheduleLocalAlarm
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -48,9 +49,6 @@ internal fun dueReminder(now: ZonedDateTime, scheduled: LocalDate?, lastSent: Lo
 
 internal fun Context.nightlyPrefs() = getSharedPreferences(NIGHTLY_CHANNEL, Context.MODE_PRIVATE)
 
-internal fun Context.canScheduleNightlyExactly(): Boolean =
-    Build.VERSION.SDK_INT < Build.VERSION_CODES.S || getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
-
 internal fun Context.nightlyNotificationsEnabled(): Boolean {
     if (!NotificationManagerCompat.from(this).areNotificationsEnabled()) return false
     return Build.VERSION.SDK_INT < 26 ||
@@ -74,22 +72,12 @@ internal fun Context.syncNightlyReminder() {
         prefs.edit { putString("sent", due.toString()) }
     }
     val next = nextReminder(now, lastSent)
-    val alarm = getSystemService(AlarmManager::class.java)
     val operation = PendingIntent.getBroadcast(
         this, NOTICE, Intent(this, NightlyReminderReceiver::class.java).setAction(ALARM_ACTION),
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
-    val millis = next.toInstant().toEpochMilli()
     prefs.edit { putString("scheduled", next.toLocalDate().toString()) }
-    if (Build.VERSION.SDK_INT < 31 || alarm.canScheduleExactAlarms()) {
-        try {
-            alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, operation)
-            return
-        } catch (_: SecurityException) {
-            // Exact alarm access can change while the schedule is being updated.
-        }
-    }
-    alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, millis, operation)
+    scheduleLocalAlarm(next, operation)
 }
 
 private fun Context.showNightlyReminder(): Boolean {

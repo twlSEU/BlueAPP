@@ -51,6 +51,7 @@ class SleepEditorViewModel(
     private val eventChannel = Channel<SleepEditorEvent>(Channel.BUFFERED)
     val events = eventChannel.receiveAsFlow()
     private var loadJob: Job? = null
+    private var estimateJob: Job? = null
 
     init {
         load(initialDate, attemptEstimateWhenEmpty = true)
@@ -66,6 +67,7 @@ class SleepEditorViewModel(
     }
 
     fun updateSleepTime(value: String) {
+        estimateJob?.cancel()
         val current = _uiState.value
         val hasSelectedTime = value.asTimeOrNull() != null
         _uiState.value = current.copy(
@@ -94,8 +96,9 @@ class SleepEditorViewModel(
     }
 
     fun confirmEstimate() {
+        estimateJob?.cancel()
         val current = _uiState.value
-        if (current.source == SleepSource.SYSTEM_ESTIMATE) {
+        if (current.source == SleepSource.SYSTEM_ESTIMATE && current.isEstimated) {
             _uiState.value = current.copy(
                 source = SleepSource.MANUAL_CONFIRMED,
                 isEstimated = false,
@@ -106,16 +109,17 @@ class SleepEditorViewModel(
 
     fun attemptEstimate() {
         val current = _uiState.value
-        if (current.sleepTimeText.isNotBlank() && current.source != SleepSource.SYSTEM_ESTIMATE) return
-        viewModelScope.launch {
-            when (val result = estimator.estimate(_uiState.value.recordDate)) {
+        if (current.isLoading || current.isSaving || current.sleepTimeText.isNotBlank()) return
+        estimateJob?.cancel()
+        estimateJob = viewModelScope.launch {
+            when (val result = estimator.estimate(current.recordDate)) {
                 is SleepEstimateResult.Available -> {
                     if (_uiState.value.recordDate == SleepDateRules.recordDateFor(result.dateTime)) {
                         _uiState.value = _uiState.value.copy(
                             sleepTimeText = result.dateTime.toLocalTime().format(timeFormatter),
                             source = SleepSource.SYSTEM_ESTIMATE,
                             isEstimated = true,
-                            estimateMessage = "根据夜间最后一次屏幕关闭时间推测",
+                            estimateMessage = "根据夜间最长的休息时段推测。仅亮屏未解锁，或使用手机不超过 10 分钟，都不会打断这段休息。",
                             usageAccessRequired = false,
                         )
                     } else {
@@ -124,7 +128,7 @@ class SleepEditorViewModel(
                 }
                 SleepEstimateResult.UsageAccessRequired -> {
                     _uiState.value = _uiState.value.copy(
-                        estimateMessage = "未获得使用情况访问权限，无法读取屏幕关闭事件",
+                        estimateMessage = "请允许使用情况访问，以便根据亮屏、熄屏和解锁记录推测入睡时间。",
                         usageAccessRequired = true,
                     )
                 }
@@ -187,6 +191,7 @@ class SleepEditorViewModel(
 
     private fun load(date: LocalDate, attemptEstimateWhenEmpty: Boolean) {
         loadJob?.cancel()
+        estimateJob?.cancel()
         _uiState.value = SleepEditorUiState(recordDate = date, isLoading = true)
         loadJob = viewModelScope.launch {
             val record = repository.getRecord(date)
@@ -203,7 +208,11 @@ class SleepEditorViewModel(
                     existingRecord = record,
                     isLoading = false,
                     estimateMessage = when (record.source) {
-                        SleepSource.SYSTEM_ESTIMATE -> "这条时间来自系统推测，可修改或手动确认"
+                        SleepSource.SYSTEM_ESTIMATE -> if (record.isEstimated) {
+                            "这条时间来自系统推测，可修改或手动确认"
+                        } else {
+                            "这条时间已由系统自动确认，可手动修改"
+                        }
                         SleepSource.MANUAL_CONFIRMED -> "这条时间已由你手动确认"
                         SleepSource.MANUAL -> null
                     },

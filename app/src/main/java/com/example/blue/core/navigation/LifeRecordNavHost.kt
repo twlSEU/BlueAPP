@@ -70,6 +70,7 @@ import com.example.blue.feature.diary.DiaryMonthScreen
 import com.example.blue.feature.diary.DiaryYearScreen
 import com.example.blue.feature.diary.DiaryYearSummaryScreen
 import com.example.blue.feature.home.HomeScreen
+import com.example.blue.feature.home.SettingsScreen
 import com.example.blue.feature.home.HomeActionDestination
 import com.example.blue.feature.home.HomeMetrics
 import com.example.blue.feature.records.RecordListScreen
@@ -151,8 +152,6 @@ fun LifeRecordNavHost(
         ) {
             composable(AppDestination.Home.route) {
                 val homeMonth = remember { YearMonth.now() }
-                var requestedBackupAction by remember { mutableStateOf<BackupAction?>(null) }
-                val backupManagerProvider = remember(container) { { container.backupManager } }
                 val metricsSnapshot by remember(container.homeRepository, homeMonth) {
                     container.homeRepository.observeMetrics(homeMonth)
                 }.collectAsStateWithLifecycle(initialValue = HomeMetricsSnapshot())
@@ -165,12 +164,6 @@ fun LifeRecordNavHost(
                         recordTypeCount = metricsSnapshot.recordTypeCount,
                     )
                 }
-                BackupActionHost(
-                    managerProvider = backupManagerProvider,
-                    requestedAction = requestedBackupAction,
-                    onActionConsumed = { requestedBackupAction = null },
-                    onMessage = showGlobalMessage,
-                )
                 HomeScreen(
                     metrics = metrics,
                     onActionClick = { destination ->
@@ -188,10 +181,6 @@ fun LifeRecordNavHost(
                                 navController.navigateFromClick(Routes.TimeEvents)
                             HomeActionDestination.RECORDS_OPEN ->
                                 navController.navigateFromClick(AppDestination.Records.route)
-                            HomeActionDestination.BACKUP_EXPORT ->
-                                requestedBackupAction = BackupAction.EXPORT
-                            HomeActionDestination.BACKUP_RESTORE ->
-                                requestedBackupAction = BackupAction.RESTORE
                         }
                     },
                     onFeatureClick = { destination ->
@@ -200,6 +189,20 @@ fun LifeRecordNavHost(
                 )
             }
 
+            composable(AppDestination.Settings.route) {
+                var requestedAction by remember { mutableStateOf<BackupAction?>(null) }
+                BackupActionHost(
+                    managerProvider = { container.backupManager },
+                    requestedAction = requestedAction,
+                    onActionConsumed = { requestedAction = null },
+                    onMessage = showGlobalMessage,
+                )
+                SettingsScreen(
+                    onBack = navController::navigateUpFromClick,
+                    onOpenPayments = { navController.navigateFromClick("payments") },
+                    onBackup = { requestedAction = it },
+                )
+            }
             composable(AppDestination.Diary.route) {
                 DiaryHubScreen(container = container, navController = navController)
             }
@@ -616,7 +619,6 @@ private fun AccountingHubScreen(container: AppContainer, navController: NavHostC
                     navController.navigateFromClick("accounting/day/${date.year}/${date.monthValue}/${date.dayOfMonth}")
                 },
                 onOpenArchive = { navController.navigateFromClick(Routes.AccountingArchive) },
-                onOpenPayments = { navController.navigateFromClick("payments") },
             )
             1 -> AccountingBrowseScreen(
                 repository = container.accountRepository,

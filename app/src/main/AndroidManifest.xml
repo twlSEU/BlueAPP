@@ -2,7 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Optional special access. Used only on demand to estimate the last screen-off time. -->
+    <!-- Optional access for manual sleep estimates and opt-in noon confirmation. -->
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
@@ -42,6 +42,15 @@
                 android:value="User-enabled hands-free vivo Wallet bill capture. Shows live listener status and controls to reconnect or end the foreground session." />
         </service>
         <receiver android:name=".feature.payment.IgnorePaymentReceiver" android:exported="false" />
+        <receiver android:name=".feature.sleep.AutoSleepReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".feature.reminder.NightlyReminderReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

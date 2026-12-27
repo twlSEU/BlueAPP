@@ -53,9 +53,9 @@ internal val SleepHeatColors = listOf(
 internal val sleepTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 internal fun LocalTime?.displayTime() = this?.format(sleepTimeFormatter) ?: "—"
 internal fun SleepRecordEntity.bedtime() = sleepDateTime.toLocalTime()
-internal fun SleepSource.label() = when (this) {
+internal fun SleepSource.label(isEstimated: Boolean) = when (this) {
     SleepSource.MANUAL -> "手动记录"
-    SleepSource.SYSTEM_ESTIMATE -> "系统推测"
+    SleepSource.SYSTEM_ESTIMATE -> if (isEstimated) "系统推测" else "自动确认"
     SleepSource.MANUAL_CONFIRMED -> "手动确认"
 }
 

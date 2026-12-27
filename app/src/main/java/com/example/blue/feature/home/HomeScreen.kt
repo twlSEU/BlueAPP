@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -43,14 +44,12 @@ import androidx.compose.ui.unit.sp
 import com.example.blue.R
 import com.example.blue.core.navigation.AppDestination
 import com.example.blue.feature.common.appPressScale
-import com.example.blue.feature.reminder.NightlyReminderStatus
 import com.example.blue.ui.theme.BlueTheme
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
 
 private val HomeCardShape = RoundedCornerShape(16.dp)
-private val MainHomeFeatures = homeFeatures.filter { it.destination != AppDestination.Backup }
 
 @Composable
 fun HomeScreen(
@@ -59,6 +58,48 @@ fun HomeScreen(
     onFeatureClick: (AppDestination) -> Unit = {},
     metrics: HomeMetrics = HomeMetrics(),
     date: LocalDate = LocalDate.now(),
+) {
+    HomeScaffold(modifier) { colors, darkTheme ->
+        val gap = (maxHeight / 64).coerceIn(8.dp, 13.dp)
+        val cardHeight = (maxHeight * 0.13f).coerceIn(76.dp, 96.dp)
+        val margin = if (maxWidth < 360.dp) 12.dp else 16.dp
+        LazyColumn(
+            modifier = Modifier.widthIn(max = 600.dp).fillMaxSize().align(Alignment.TopCenter),
+            contentPadding = PaddingValues(start = margin, top = gap * 2.5f - 13.dp, end = margin, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(gap),
+        ) {
+            item(key = "welcome", contentType = "home-introduction") {
+                HomeIntroduction(date, colors, Modifier.padding(start = 4.dp, bottom = gap * 1.7f)) {
+                    onFeatureClick(AppDestination.Settings)
+                }
+            }
+            items(
+                items = homeFeatures,
+                key = { it.destination.route },
+                contentType = { "home-feature" },
+            ) { feature ->
+                FeatureCard(
+                    feature = feature,
+                    metricLabel = metrics.labelFor(feature.destination),
+                    colors = colors,
+                    darkTheme = darkTheme,
+                    minHeight = cardHeight,
+                    onActionClick = { onActionClick(feature.primaryAction.destination) },
+                    onOverviewClick = {
+                        val secondary = feature.directSecondaryAction
+                        if (secondary != null) onActionClick(secondary.destination)
+                        else onFeatureClick(feature.destination)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun HomeScaffold(
+    modifier: Modifier = Modifier,
+    content: @Composable BoxWithConstraintsScope.(HomeColors, Boolean) -> Unit,
 ) {
     val darkTheme = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val colors = remember(darkTheme) { homeColors(darkTheme) }
@@ -71,60 +112,54 @@ fun HomeScreen(
         BoxWithConstraints(
             modifier = Modifier.fillMaxSize()
                 .drawWithCache {
-                    val glow = Brush.radialGradient(
-                        colors = listOf(colors.backgroundGlow, colors.backgroundGlow.copy(alpha = 0f)),
-                        center = Offset(size.width, 0f),
-                        radius = size.maxDimension,
-                    )
-                    onDrawBehind { drawRect(glow) }
+                    // Keep the light fixed behind the scrolling cards, including the system bars.
+                    fun glow(x: Float, y: Float, span: Float, light: Long, dark: Long): Brush {
+                        val tint = Color(if (darkTheme) dark else light)
+                        return Brush.radialGradient(
+                            colors = listOf(tint, tint.copy(alpha = 0f)),
+                            center = Offset(size.width * x, size.height * y),
+                            radius = size.minDimension * span,
+                        )
+                    }
+                    val sky = glow(0.03f, 0.01f, 0.63f, 0xFFDDEEFF, 0xFF192D44)
+                    val lilac = glow(0.97f, 0.07f, 0.81f, 0xFFE4DAFF, 0xFF2C2448)
+                    val blush = glow(0.74f, 0.24f, 0.39f, 0xFFFFEAF6, 0xFF352237)
+                    val mint = glow(0.94f, 1.02f, 0.78f, 0xFFD2F9F1, 0xFF113436)
+                    onDrawBehind {
+                        drawRect(sky)
+                        drawRect(lilac)
+                        drawRect(blush)
+                        drawRect(mint)
+                    }
                 }
                 .padding(innerPadding)
                 .consumeWindowInsets(innerPadding),
         ) {
-            val gap = (maxHeight / 64).coerceIn(8.dp, 13.dp)
-            val cardHeight = (maxHeight * 0.13f).coerceIn(76.dp, 96.dp)
-            val margin = if (maxWidth < 360.dp) 12.dp else 16.dp
-            LazyColumn(
-                modifier = Modifier.widthIn(max = 600.dp).fillMaxSize().align(Alignment.TopCenter),
-                contentPadding = PaddingValues(start = margin, top = gap * 2.5f, end = margin, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(gap),
-            ) {
-                item(key = "welcome", contentType = "home-introduction") {
-                    HomeIntroduction(date, colors, Modifier.padding(start = 4.dp, end = 4.dp, bottom = gap * 1.7f))
-                }
-                items(
-                    items = MainHomeFeatures,
-                    key = { it.destination.route },
-                    contentType = { "home-feature" },
-                ) { feature ->
-                    FeatureCard(
-                        feature = feature,
-                        metricLabel = metrics.labelFor(feature.destination),
-                        colors = colors,
-                        darkTheme = darkTheme,
-                        minHeight = cardHeight,
-                        onActionClick = { onActionClick(feature.primaryAction.destination) },
-                        onOverviewClick = {
-                            val secondary = feature.directSecondaryAction
-                            if (secondary != null) onActionClick(secondary.destination)
-                            else onFeatureClick(feature.destination)
-                        },
-                    )
-                }
-                item(key = "nightly-reminder") {
-                    Spacer(Modifier.height(gap * 2))
-                    NightlyReminderStatus(colors.surface, colors.body, colors.muted)
-                }
-                item(key = "backup", contentType = "home-backup") {
-                    BackupSection(colors, onActionClick)
-                }
-            }
+            content(colors, darkTheme)
         }
     }
 }
 
 @Composable
-private fun HomeIntroduction(date: LocalDate, colors: HomeColors, modifier: Modifier) {
+internal fun HomeIconButton(icon: Int, label: String, colors: HomeColors, onClick: () -> Unit) {
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+        Box(
+            Modifier.size(40.dp).background(colors.surface, CircleShape)
+                .border(0.7.dp, colors.border, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(painterResource(icon), label, Modifier.size(23.dp), colors.body)
+        }
+    }
+}
+
+internal fun Modifier.homeCardBackground(colors: HomeColors, palette: FeaturePalette) =
+    clip(HomeCardShape)
+        .background(Brush.horizontalGradient(listOf(colors.surface, palette.cardEnd)))
+        .border(0.7.dp, colors.border, HomeCardShape)
+
+@Composable
+private fun HomeIntroduction(date: LocalDate, colors: HomeColors, modifier: Modifier, onSettings: () -> Unit) {
     Column(modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_home_calendar), null, Modifier.size(22.dp), colors.muted)
@@ -132,11 +167,11 @@ private fun HomeIntroduction(date: LocalDate, colors: HomeColors, modifier: Modi
             val weekday = date.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.SIMPLIFIED_CHINESE)
             Text(
                 "${date.monthValue}月${date.dayOfMonth}日  $weekday",
-                color = colors.muted, fontSize = 15.5.sp, lineHeight = 22.sp,
+                Modifier.weight(1f), color = colors.muted, fontSize = 15.5.sp, lineHeight = 22.sp,
                 fontWeight = FontWeight.Medium, letterSpacing = 0.6.sp,
             )
+            HomeIconButton(R.drawable.ic_home_settings, "设置", colors, onSettings)
         }
-        Spacer(Modifier.height(13.dp))
         Text(
             "悟已往之不谏",
             Modifier.fillMaxWidth().semantics { heading() },
@@ -170,9 +205,7 @@ private fun FeatureCard(
         modifier = Modifier.fillMaxWidth()
             .heightIn(min = minHeight)
             .appPressScale(interaction, pressedScale = 0.99f)
-            .clip(HomeCardShape)
-            .background(Brush.horizontalGradient(listOf(colors.surface, palette.cardEnd)))
-            .border(0.7.dp, colors.border, HomeCardShape)
+            .homeCardBackground(colors, palette)
             .clickable(
                 interactionSource = interaction, indication = null, role = Role.Button,
                 onClickLabel = feature.directSecondaryAction?.title ?: "查看${feature.destination.title}",
@@ -259,35 +292,9 @@ private fun FeatureActionButton(
     }
 }
 
-@Composable
-private fun BackupSection(colors: HomeColors, onActionClick: (HomeActionDestination) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        FeatureActionButton(
-            label = "导出备份",
-            onClick = { onActionClick(HomeActionDestination.BACKUP_EXPORT) },
-            containerColor = colors.surface,
-            contentColor = colors.body,
-            modifier = Modifier.weight(1f),
-        )
-        FeatureActionButton(
-            label = "恢复数据",
-            onClick = { onActionClick(HomeActionDestination.BACKUP_RESTORE) },
-            containerColor = colors.surface,
-            contentColor = colors.body,
-            modifier = Modifier.weight(1f),
-        )
-    }
-}
-
 @Immutable
-private data class HomeColors(
+internal data class HomeColors(
     val background: Color,
-    val backgroundGlow: Color,
     val surface: Color,
     val title: Color,
     val body: Color,
@@ -298,7 +305,6 @@ private data class HomeColors(
 private fun homeColors(darkTheme: Boolean): HomeColors = if (darkTheme) {
     HomeColors(
         background = Color(0xFF111722),
-        backgroundGlow = Color(0xFF24213C),
         surface = Color(0xFF1B2432),
         title = Color(0xFFF3F5FF),
         body = Color(0xFFD0D8EB),
@@ -307,8 +313,7 @@ private fun homeColors(darkTheme: Boolean): HomeColors = if (darkTheme) {
     )
 } else {
     HomeColors(
-        background = Color(0xFFEDF0FE),
-        backgroundGlow = Color(0xFFEEE8FD),
+        background = Color(0xFFF5F6FD),
         surface = Color(0xFFFAFAFE),
         title = Color(0xFF0B0E17),
         body = Color(0xFF404962),
@@ -318,7 +323,7 @@ private fun homeColors(darkTheme: Boolean): HomeColors = if (darkTheme) {
 }
 
 @Immutable
-private data class FeaturePalette(
+internal data class FeaturePalette(
     val accent: Color,
     val cardEnd: Color,
     val iconBackground: Color,
@@ -326,7 +331,7 @@ private data class FeaturePalette(
     val onButton: Color,
 )
 
-private fun featurePalette(accent: FeatureAccent, darkTheme: Boolean): FeaturePalette {
+internal fun featurePalette(accent: FeatureAccent, darkTheme: Boolean): FeaturePalette {
     val light = when (accent) {
         FeatureAccent.PRIMARY -> FeaturePalette(
             Color(0xFF619EFF), Color(0xFFE7F0FF), Color(0xFFE9EFFF), Color(0xFFDFEAFF), Color(0xFF0057D9),

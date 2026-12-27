@@ -176,7 +176,7 @@ private fun SleepDayRow(
                         fontSize = 12.sp, color = SleepMuted)
                 }
                 val wake = record.wakeDateTime?.let { " · ${it.toLocalTime().displayTime()} 起床" }.orEmpty()
-                Text(record.source.label() + wake, color = SleepMuted, fontSize = 12.sp, lineHeight = 17.sp)
+                Text(record.source.label(record.isEstimated) + wake, color = SleepMuted, fontSize = 12.sp, lineHeight = 17.sp)
                 record.note?.takeIf { it.isNotBlank() }?.let {
                     Text(it, color = SleepMuted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }

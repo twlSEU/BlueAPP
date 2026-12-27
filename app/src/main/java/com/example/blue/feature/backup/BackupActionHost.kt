@@ -33,11 +33,7 @@ enum class BackupAction {
     RESTORE,
 }
 
-/**
- * Owns the system document launchers and safety dialogs for home backup actions.
- * It deliberately emits no destination page: tapping a home button opens the
- * corresponding system picker directly.
- */
+/** Opens the system document picker and verifies the backup before offering restore options. */
 @Composable
 fun BackupActionHost(
     managerProvider: () -> BackupManager,

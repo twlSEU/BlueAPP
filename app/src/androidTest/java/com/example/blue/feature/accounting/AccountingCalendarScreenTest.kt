@@ -51,7 +51,7 @@ class AccountingCalendarScreenTest {
             val edits = mutableListOf<String>()
             compose.setContent {
                 BlueTheme(darkTheme = false) {
-                    AccountingCalendarScreen(repo, {}, { edits.add(it) }, {}, {}, {})
+                    AccountingCalendarScreen(repo, {}, { edits.add(it) }, {}, {})
                 }
             }
             fun awaitText(text: String) = compose.waitUntil(timeoutMillis = 5000) {
@@ -106,14 +106,15 @@ class AccountingCalendarScreenTest {
             var added: LocalDate? = null
             compose.setContent {
                 BlueTheme(darkTheme = false) {
-                    AccountingCalendarScreen(repo, { added = it }, {}, {}, {}, {})
+                    AccountingCalendarScreen(repo, { added = it }, {}, {}, {})
                 }
             }
             compose.onNodeWithText("支出日历").assertIsDisplayed()
             compose.onNodeWithText("少").assertIsDisplayed()
             compose.onNodeWithText("多").assertIsDisplayed()
             compose.onNodeWithText("${today.year}年${today.monthValue}月").performClick()
-            compose.onNodeWithText("付款记账提醒").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("按年查看").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("付款记账提醒").assertDoesNotExist()
             compose.onNodeWithContentDescription("上一年").performScrollTo().performClick()
             compose.onNodeWithText("12月").performScrollTo().performClick()
             compose.waitUntil(timeoutMillis = 5000) {

@@ -2,10 +2,14 @@ package com.example.blue.data.repository
 
 import androidx.room.withTransaction
 import com.example.blue.core.database.AppDatabase
+import com.example.blue.core.util.SleepDateRules
 import com.example.blue.data.local.dao.SleepRecordDao
 import com.example.blue.data.local.entity.SleepRecordEntity
+import com.example.blue.data.local.entity.SleepSource
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.YearMonth
+import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
 class OfflineSleepRepository(
@@ -59,6 +63,35 @@ class OfflineSleepRepository(
                 else -> record
             }
             sleepRecordDao.upsertRecord(resolved)
+        }
+    }
+
+    override suspend fun confirmAutomatically(recordDate: LocalDate, estimate: LocalDateTime?) {
+        // The editor may have saved while the usage events were being read.
+        database.withTransaction {
+            val existing = sleepRecordDao.getRecord(recordDate)
+            val now = System.currentTimeMillis()
+            val confirmed = when {
+                existing != null -> {
+                    if (existing.source != SleepSource.SYSTEM_ESTIMATE || !existing.isEstimated) {
+                        return@withTransaction
+                    }
+                    existing.copy(isEstimated = false, updatedAt = now)
+                }
+                estimate != null && SleepDateRules.recordDateFor(estimate) == recordDate -> SleepRecordEntity(
+                    id = UUID.randomUUID().toString(),
+                    recordDate = recordDate,
+                    sleepDateTime = estimate.withSecond(0).withNano(0),
+                    wakeDateTime = null,
+                    source = SleepSource.SYSTEM_ESTIMATE,
+                    isEstimated = false,
+                    note = null,
+                    createdAt = now,
+                    updatedAt = now,
+                )
+                else -> return@withTransaction
+            }
+            sleepRecordDao.upsertRecord(confirmed)
         }
     }
 

@@ -171,13 +171,13 @@ private fun SleepEditorContent(
                             }
                             val hint = when {
                                 state.sleepTimeText.isBlank() -> "轻点选择时间"
-                                nextDay -> "次日凌晨 · ${state.source.label()}"
-                                else -> state.source.label()
+                                nextDay -> "次日凌晨 · ${state.source.label(state.isEstimated)}"
+                                else -> state.source.label(state.isEstimated)
                             }
                             Text(hint, color = Color(0xFF355D92), fontSize = 13.sp, lineHeight = 19.sp)
                         }
                     }
-                    val estimated = state.source == SleepSource.SYSTEM_ESTIMATE
+                    val estimated = state.source == SleepSource.SYSTEM_ESTIMATE && state.isEstimated
                     if (estimated || state.sleepTimeText.isBlank() || state.usageAccessRequired) {
                         item {
                             SleepCard {
@@ -186,7 +186,7 @@ private fun SleepEditorContent(
                                     Spacer(Modifier.width(7.dp))
                                     SleepTitle("系统推测")
                                 }
-                                Text(state.estimateMessage ?: "可根据夜间最后一次熄屏时间推测入睡时间。",
+                                Text(state.estimateMessage ?: "根据夜间满 2 小时的最长休息时段推测入睡时间。",
                                     color = SleepMuted, fontSize = 14.sp, lineHeight = 21.sp)
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     if (estimated) {
@@ -251,7 +251,7 @@ private fun SleepEditorScreenPreview() {
                 source = SleepSource.SYSTEM_ESTIMATE,
                 isEstimated = true,
                 isLoading = false,
-                estimateMessage = "根据夜间最后一次屏幕关闭时间推测",
+                estimateMessage = "根据夜间最长的休息时段推测。仅亮屏未解锁，或使用手机不超过 10 分钟，都不会打断这段休息。",
             ),
             onBack = {},
             onSelectDate = {},

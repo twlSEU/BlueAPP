@@ -287,7 +287,7 @@ ZIP 内文件名使用 `/` 作为目录分隔符。图片引用只允许下面�
 | 值 | 含义 |
 |---|---|
 | `MANUAL` | 手动录入 |
-| `SYSTEM_ESTIMATE` | 系统估算 |
+| `SYSTEM_ESTIMATE` | 系统推测的入睡时间。`isEstimated` 为 `true` 表示待确认，为 `false` 表示已自动确认 |
 | `MANUAL_CONFIRMED` | 用户确认过的记录 |
 
 ### 7.2 示例

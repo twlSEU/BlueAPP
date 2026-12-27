@@ -12,6 +12,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.edit
+import androidx.lifecycle.lifecycleScope
 import com.example.blue.feature.payment.PAYMENT_ACTION
 import com.example.blue.feature.payment.TEST_ID
 import com.example.blue.feature.payment.reconnectWalletListener
@@ -19,10 +20,12 @@ import com.example.blue.feature.payment.resumeWalletForeground
 import com.example.blue.feature.reminder.NightlyAction
 import com.example.blue.feature.reminder.nightlyPrefs
 import com.example.blue.feature.reminder.syncNightlyReminder
+import com.example.blue.feature.sleep.autoSleep
 import com.example.blue.ui.theme.BlueTheme
 import java.util.UUID
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val nightlyRequests = Channel<NightlyAction>(Channel.BUFFERED)
@@ -53,6 +56,7 @@ class MainActivity : ComponentActivity() {
         reconnectWalletListener()
         resumeWalletForeground()
         syncNightlyReminder()
+        lifecycleScope.launch { autoSleep.sync() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

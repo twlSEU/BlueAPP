@@ -1,8 +1,6 @@
 package com.example.blue.feature.sleep
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
@@ -10,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.room.Room
 import androidx.test.platform.app.InstrumentationRegistry
@@ -58,8 +55,7 @@ class SleepScreensTest {
         compose.onNodeWithText("总结").performClick()
         awaitText("入睡日历")
         val date = "${today.year}年${today.monthValue}月${today.dayOfMonth}日"
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasContentDescription(date))
-        compose.onNodeWithContentDescription(date).performTouchInput { longClick() }
+        compose.onNodeWithContentDescription(date).performScrollTo().performTouchInput { longClick() }
         compose.onNodeWithText("删除这条睡眠记录？").assertIsDisplayed()
         compose.onNodeWithText("删除").performClick()
         awaitText("这个月还没有记录，轻点日期即可补记。")
