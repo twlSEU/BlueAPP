@@ -1,7 +1,6 @@
 package com.example.blue.feature.accounting
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -9,24 +8,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
@@ -36,6 +30,9 @@ import com.example.blue.R
 import com.example.blue.core.util.AmountUtils
 import com.example.blue.data.local.entity.AccountCategoryEntity
 import com.example.blue.data.repository.AccountPeriodSummary
+import com.example.blue.feature.common.OverviewCard
+import com.example.blue.feature.common.RecordPeriodButton
+import com.example.blue.feature.common.RecordPeriodHeader
 import java.time.LocalDate
 
 @Composable
@@ -51,8 +48,8 @@ internal fun BrowseOverview(
     onFilter: () -> Unit,
 ) {
     var hidden by rememberSaveable { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        AccountingHeader("账目", onAdd, onBack) { BrowsePeriodMenu(options, onApply, onFilter) }
+    RecordPeriodHeader("新增账目", onAdd, onBack) { BrowsePeriodMenu(options, onApply, onFilter) }
+    Column(Modifier.fillMaxWidth().padding(top = 7.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         val label = when {
             options.custom != null -> "期间支出"
             options.year == null -> "总支出"
@@ -103,48 +100,6 @@ internal fun BrowseOverview(
 }
 
 @Composable
-internal fun AccountingHeader(
-    title: String,
-    onAdd: (() -> Unit)? = null,
-    onBack: (() -> Unit)? = null,
-    periodSelector: @Composable () -> Unit,
-) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        if (onBack != null) {
-            IconButton(onClick = onBack) {
-                Icon(painterResource(R.drawable.ic_arrow_back), "返回", tint = BrowseText)
-            }
-        }
-        Text(
-            title, Modifier.weight(1f).padding(start = 4.dp),
-            fontSize = 32.sp, fontWeight = FontWeight.Bold, color = BrowseText,
-            autoSize = TextAutoSize.StepBased(18.sp, 32.sp), maxLines = 1,
-        )
-        periodSelector()
-        if (onAdd != null) {
-            Spacer(Modifier.width(12.dp))
-            BrowseRoundButton(R.drawable.ic_home_add, "新增账目", onAdd)
-        }
-    }
-}
-
-@Composable
-internal fun AccountingPeriodButton(period: String, onClick: () -> Unit) {
-    Row(
-        Modifier.glassButton().clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 38.dp).padding(horizontal = 15.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            period, Modifier.widthIn(max = 104.dp), color = BrowseText, fontWeight = FontWeight.SemiBold,
-            maxLines = 1, autoSize = TextAutoSize.StepBased(11.sp, 16.sp),
-        )
-        Spacer(Modifier.width(4.dp))
-        Icon(painterResource(R.drawable.ic_arrow_down), null, Modifier.size(19.dp), BrowseText)
-    }
-}
-
-@Composable
 private fun BrowsePeriodMenu(options: BrowseOptions, onApply: (BrowseOptions) -> Unit, onFilter: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val period = when {
@@ -155,7 +110,7 @@ private fun BrowsePeriodMenu(options: BrowseOptions, onApply: (BrowseOptions) ->
     }
     val current = LocalDate.now().year
     Box {
-        AccountingPeriodButton(period) { expanded = true }
+        RecordPeriodButton(period) { expanded = true }
         DropdownMenu(expanded, { expanded = false }, shape = RoundedCornerShape(16.dp), containerColor = BrowseSurface) {
             val years = (current downTo current - 4).toList()
             (years + listOf(null)).forEach { year ->
@@ -192,7 +147,7 @@ private fun BrowseRoundButton(icon: Int, label: String, onClick: () -> Unit) {
     ) {
         Icon(
             painterResource(icon), label,
-            Modifier.size(if (icon == R.drawable.ic_home_add) 27.dp else 22.dp), BrowseAccent,
+            Modifier.size(22.dp), BrowseAccent,
         )
     }
 }
@@ -206,78 +161,21 @@ internal fun AccountingSummaryCard(
     balanceFirst: Boolean = false,
     onToggle: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(21.dp)
-    val divider = Color(0xFFA3C3E1)
     fun money(value: Long?) = when {
         hidden -> "••••••"
         value == null -> "—"
         value < 0 -> "−¥" + AmountUtils.formatCents(value).removePrefix("-")
         else -> "¥" + AmountUtils.formatCents(value)
     }
-    Column(
-        Modifier.fillMaxWidth()
-            .dropShadow(shape, Shadow(14.dp, color = Color(0x1680B7FC), offset = DpOffset(0.dp, 6.dp)))
-            .clip(shape)
-            .drawWithCache {
-                val gradient = Brush.linearGradient(
-                    0f to Color(0xFFF5FAFE),
-                    0.5f to Color(0xFFDEF0FE),
-                    1f to Color(0xFFBADEFD),
-                    end = Offset(size.width * 0.61f, size.height * 1.58f),
-                )
-                onDrawBehind { drawRect(gradient) }
-            }
-            .border(0.7.dp, Brush.verticalGradient(listOf(Color.White, Color.Transparent)), shape)
-            .padding(horizontal = 19.dp, vertical = 15.dp),
-    ) {
-        Row(
-            Modifier.clip(CircleShape).clickable(role = Role.Button, onClick = onToggle)
-                .heightIn(min = 29.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(label, color = BrowseMuted, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                painterResource(if (hidden) R.drawable.ic_browse_hidden else R.drawable.ic_browse_eye),
-                if (hidden) "显示概览金额" else "隐藏概览金额", Modifier.size(20.dp), BrowseMuted,
-            )
-        }
-        if (custom != null) {
-            Text(
-                "${custom.start} 至 ${custom.endInclusive}", Modifier.padding(start = 4.dp),
-                color = BrowseMuted, fontSize = 13.sp, lineHeight = 18.sp,
-            )
-        }
-        Text(
-            money(if (balanceFirst) summary?.balanceInCents else summary?.expenseInCents),
-            Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            color = BrowseText, fontWeight = FontWeight.Bold,
-            fontSize = 42.sp, lineHeight = 50.sp, letterSpacing = (-0.8).sp, maxLines = 1,
-            autoSize = TextAutoSize.StepBased(9.sp, 42.sp),
-        )
-        Spacer(Modifier.height(8.dp))
-        HorizontalDivider(color = divider)
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-            SummaryValue("收入", money(summary?.incomeInCents), Modifier.weight(1f).padding(start = 4.dp, end = 12.dp))
-            Spacer(Modifier.width(1.dp).height(38.dp).background(divider))
-            SummaryValue(
-                if (balanceFirst) "支出" else "结余",
-                money(if (balanceFirst) summary?.expenseInCents else summary?.balanceInCents),
-                Modifier.weight(1f).padding(start = 15.dp),
-            )
-        }
-    }
-}
-
-@Composable
-private fun SummaryValue(label: String, amount: String, modifier: Modifier) {
-    Column(modifier) {
-        Text(label, fontSize = 13.5.sp, lineHeight = 19.sp, color = BrowseMuted)
-        Text(
-            if (amount.length > 14) amount.replace(",", ",\u200B") else amount,
-            fontWeight = FontWeight.SemiBold, color = BrowseText,
-            maxLines = if (amount.length > 14) 2 else 1, fontSize = 18.sp, lineHeight = 23.sp,
-            autoSize = TextAutoSize.StepBased(8.sp, 18.sp), letterSpacing = 0.sp,
-        )
-    }
+    OverviewCard(
+        title = label,
+        value = money(if (balanceFirst) summary?.balanceInCents else summary?.expenseInCents),
+        leftLabel = "收入",
+        leftValue = money(summary?.incomeInCents),
+        rightLabel = if (balanceFirst) "支出" else "结余",
+        rightValue = money(if (balanceFirst) summary?.expenseInCents else summary?.balanceInCents),
+        detail = custom?.let { "${it.start} 至 ${it.endInclusive}" },
+        hidden = hidden,
+        onToggle = onToggle,
+    )
 }

@@ -252,7 +252,7 @@ private fun AccountingBrowseContent(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.widthIn(max = 600.dp).fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 16.dp),
+                contentPadding = PaddingValues(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 16.dp),
             ) {
                 item(key = "browse-filters", contentType = "filters") {
                     BrowseOverview(

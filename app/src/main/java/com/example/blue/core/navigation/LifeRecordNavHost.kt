@@ -387,6 +387,7 @@ fun LifeRecordNavHost(
             composable(Routes.AccountingSummary) {
                 AccountingYearSummaryScreen(
                     repository = container.accountRepository,
+                    onAddEntry = { navController.openNewAccountEntry() },
                     onBack = navController::navigateUpFromClick,
                 )
             }
@@ -493,6 +494,7 @@ fun LifeRecordNavHost(
             composable(Routes.SleepArchive) {
                 SleepArchiveYearScreen(
                     repository = container.sleepRepository,
+                    onAdd = { navController.navigateFromClick(SleepDateRules.defaultQuickRecordDate().sleepEditorRoute()) },
                     onOpenMonth = { year, month ->
                         navController.navigateFromClick("sleep/archive/month/$year/$month")
                     },
@@ -629,6 +631,7 @@ private fun AccountingHubScreen(container: AppContainer, navController: NavHostC
             )
             else -> AccountingYearSummaryScreen(
                 repository = container.accountRepository,
+                onAddEntry = { navController.openNewAccountEntry() },
                 onBack = navController::navigateUpFromClick,
                 showTopBar = false,
             )
@@ -642,9 +645,7 @@ private fun SleepHubScreen(container: AppContainer, navController: NavHostContro
         when (page) {
             0 -> SleepArchiveYearScreen(
                 repository = container.sleepRepository,
-                onAdd = {
-                    navController.navigateFromClick(SleepDateRules.defaultQuickRecordDate(LocalDateTime.now()).sleepEditorRoute())
-                },
+                onAdd = { navController.navigateFromClick(SleepDateRules.defaultQuickRecordDate().sleepEditorRoute()) },
                 onOpenMonth = { year, month ->
                     navController.navigateFromClick("sleep/archive/month/$year/$month")
                 },

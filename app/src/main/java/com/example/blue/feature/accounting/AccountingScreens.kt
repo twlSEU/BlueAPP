@@ -677,7 +677,9 @@ fun AccountEditorScreen(
     var initialized by rememberSaveable { mutableStateOf(entryId == null) }
     var typeName by rememberSaveable { mutableStateOf(AccountType.EXPENSE.name) }
     var amount by rememberSaveable { mutableStateOf(payment?.let { accountAmountForEditing(it.cents) }.orEmpty()) }
-    var name by rememberSaveable { mutableStateOf(payment?.label().orEmpty()) }
+    var name by rememberSaveable {
+        mutableStateOf(payment?.let { it.walletCategory.ifBlank { it.label() } }.orEmpty())
+    }
     var categoryId by rememberSaveable { mutableStateOf(payment?.categoryId.orEmpty()) }
     var possibleDuplicate by remember { mutableStateOf(false) }
     LaunchedEffect(payment) {
@@ -699,7 +701,9 @@ fun AccountEditorScreen(
     val allCategories by remember(repository, type, entryId) {
         repository.observeCategories(type, includeInactive = entryId != null)
     }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val categories = allCategories.filter { it.isActive || it.id == loaded?.entry?.categoryId }
+    val categories = allCategories.filter {
+        it.type == type && (it.isActive || it.id == loaded?.entry?.categoryId)
+    }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(entryId) {
@@ -721,13 +725,12 @@ fun AccountEditorScreen(
     }
     LaunchedEffect(categories, type, initialized, loaded) {
         if (categories.isEmpty() || !initialized || (entryId != null && loaded == null)) return@LaunchedEffect
-        if (categories.any { it.type != type }) return@LaunchedEffect
-        if (categoryId !in categories.map { it.id }) {
-            categoryId = categories.firstOrNull()?.id.orEmpty()
+        if (categories.none { it.id == categoryId }) {
+            categoryId = categories.first().id
         }
     }
 
-    fun saveEntry() {
+    fun saveEntry(category: AccountCategoryEntity?) {
         if (saving) return
         val cents = AmountUtils.parseToCents(amount)
         val parsedDate = date.asDate()
@@ -735,7 +738,7 @@ fun AccountEditorScreen(
         when {
             cents == null -> onShowMessage("金额必须大于 0，且最多两位小数", true)
             name.isBlank() -> onShowMessage("名称不能为空", true)
-            categories.none { it.id == categoryId && it.type == type } -> onShowMessage("请选择分类", true)
+            category == null -> onShowMessage("请选择分类", true)
             parsedDate == null || parsedTime == null -> onShowMessage("账目日期或时间无效", true)
             else -> scope.launch {
                 saving = true
@@ -744,10 +747,10 @@ fun AccountEditorScreen(
                         id = entryId ?: payment?.id ?: UUID.randomUUID().toString(),
                         entryDate = parsedDate,
                         entryTime = parsedTime,
-                        type = type,
+                        type = category.type,
                         amountInCents = cents,
                         name = name.trim(),
-                        categoryId = categoryId,
+                        categoryId = category.id,
                         note = note.trim().ifBlank { null },
                         createdAt = loaded?.entry?.createdAt ?: System.currentTimeMillis(),
                         updatedAt = System.currentTimeMillis(),
@@ -784,7 +787,7 @@ fun AccountEditorScreen(
         time = time,
         onSelectDate = { showDatePicker = true },
         onSelectTime = { showTimePicker = true },
-        categories = categories.filter { it.type == type },
+        categories = categories,
         selectedCategoryId = categoryId,
         onCategorySelected = { categoryId = it },
         onManageCategories = { onManageCategories(type) },
@@ -798,7 +801,8 @@ fun AccountEditorScreen(
         },
         possibleDuplicate = possibleDuplicate,
         saving = saving,
-        onSave = ::saveEntry,
+        // Resolve the selection from the same list the form displays, including after a type change.
+        onSave = { saveEntry(categories.firstOrNull { it.id == categoryId }) },
         onBack = onBack,
     )
     if (showDatePicker) {

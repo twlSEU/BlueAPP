@@ -29,6 +29,9 @@ import com.example.blue.data.local.entity.SleepRecordEntity
 import com.example.blue.data.local.entity.SleepSource
 import com.example.blue.data.repository.SleepRepository
 import com.example.blue.feature.common.DeleteConfirmationDialog
+import com.example.blue.feature.common.OverviewCard
+import com.example.blue.feature.common.RecordPeriodButton
+import com.example.blue.feature.common.RecordPeriodHeader
 import com.example.blue.feature.common.RecordTabs
 import java.time.LocalDate
 import java.time.LocalTime
@@ -47,8 +50,8 @@ internal val SleepBackground = Brush.verticalGradient(
     0f to Color(0xFFE6F1FF), .34f to Color(0xFFF2F6FE), 1f to Color(0xFFF8FAFF),
 )
 internal val SleepHeatColors = listOf(
-    Color(0xFFE2F3FF), Color(0xFFC7E4FF), Color(0xFF9FCBFF),
-    Color(0xFF7CB0F1), Color(0xFF4267BA), Color(0xFF394F9B),
+    Color(0xFFEDF4FE), Color(0xFFDBEBFF), Color(0xFFBEDAFF),
+    Color(0xFF92BFF9), Color(0xFF548EE1), Color(0xFF365FB0),
 )
 internal val sleepTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 internal fun LocalTime?.displayTime() = this?.format(sleepTimeFormatter) ?: "—"
@@ -80,21 +83,15 @@ internal fun SleepPager(initialPage: Int = 0, content: @Composable (Int) -> Unit
 internal fun SleepPage(
     standalone: Boolean,
     onBack: () -> Unit,
-    title: String,
-    actions: @Composable RowScope.() -> Unit,
+    onAdd: (() -> Unit)?,
+    periodSelector: @Composable () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val background = if (standalone) Modifier.background(SleepBackground).systemBarsPadding() else Modifier
     Box(Modifier.fillMaxSize().then(background), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 600.dp).fillMaxSize()) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
-            ) {
-                if (standalone) SleepBackButton(onBack)
-                Text(title, Modifier.weight(1f), fontWeight = FontWeight.Bold, color = SleepInk, lineHeight = 43.sp,
-                    maxLines = 1, autoSize = TextAutoSize.StepBased(16.sp, 32.sp, .5.sp))
-                actions()
+            Box(Modifier.fillMaxWidth().padding(start = 12.dp, top = 4.dp, end = 12.dp)) {
+                RecordPeriodHeader("记录睡眠", onAdd, if (standalone) onBack else null, periodSelector)
             }
             content()
         }
@@ -122,11 +119,15 @@ internal fun SleepPill(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-internal fun SleepYearPicker(year: Int, onYearChange: (Int) -> Unit) {
+internal fun SleepYearPicker(year: Int, compact: Boolean = false, onYearChange: (Int) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     val current = LocalDate.now().year
     Box {
-        SleepPill("${year}年") { expanded = true }
+        if (compact) {
+            SleepPill("${year}年") { expanded = true }
+        } else {
+            RecordPeriodButton("${year}年") { expanded = true }
+        }
         DropdownMenu(expanded, { expanded = false }, modifier = Modifier.heightIn(max = 330.dp),
             containerColor = Color.White, shape = SleepShape) {
             for (option in current downTo minOf(year, 1970)) {
@@ -206,17 +207,14 @@ internal fun Modifier.nightSky() = clip(RoundedCornerShape(22.dp)).drawWithCache
 
 @Composable
 internal fun SleepOverview(label: String, stats: SleepStatistics) {
-    Column(Modifier.fillMaxWidth().nightSky().padding(horizontal = 20.dp, vertical = 16.dp)) {
-        Text(label, fontSize = 14.sp, color = Color(0xFF526987), fontWeight = FontWeight.Medium)
-        Text(stats.averageBedtime.displayTime(), Modifier.fillMaxWidth(.62f).padding(top = 2.dp, bottom = 11.dp),
-            color = SleepInk, fontWeight = FontWeight.Bold, letterSpacing = (-1).sp,
-            autoSize = TextAutoSize.StepBased(20.sp, 39.sp, .5.sp), lineHeight = 46.sp, maxLines = 1)
-        Row(Modifier.fillMaxWidth(.76f), verticalAlignment = Alignment.CenterVertically) {
-            SleepMetric("记录天数", "${stats.recordedDays} 天", Modifier.weight(1f))
-            VerticalDivider(Modifier.height(31.dp), color = Color(0xFFB7D2F3))
-            SleepMetric("熬夜天数", "${stats.lateNightDays} 天", Modifier.weight(1f).padding(start = 18.dp))
-        }
-    }
+    OverviewCard(
+        title = label,
+        value = stats.averageBedtime.displayTime(),
+        leftLabel = "记录天数",
+        leftValue = "${stats.recordedDays} 天",
+        rightLabel = "熬夜天数",
+        rightValue = "${stats.lateNightDays} 天",
+    )
 }
 
 @Composable

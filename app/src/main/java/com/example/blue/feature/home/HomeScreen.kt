@@ -24,11 +24,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -39,6 +41,7 @@ import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.blue.R
@@ -50,6 +53,7 @@ import java.time.format.TextStyle
 import java.util.Locale
 
 private val HomeCardShape = RoundedCornerShape(16.dp)
+private val FeatureCardShape = RoundedCornerShape(20.dp)
 
 @Composable
 fun HomeScreen(
@@ -189,6 +193,35 @@ private fun HomeIntroduction(date: LocalDate, colors: HomeColors, modifier: Modi
     }
 }
 
+private fun Modifier.featureGlass(colors: HomeColors, palette: FeaturePalette, dark: Boolean): Modifier {
+    val edge = Brush.linearGradient(
+        0f to Color.White.copy(alpha = if (dark) .22f else .98f),
+        .55f to Color.White.copy(alpha = if (dark) .08f else .58f),
+        1f to Color.White.copy(alpha = if (dark) .13f else .81f),
+    )
+    return dropShadow(
+        FeatureCardShape,
+        Shadow(
+            radius = 10.dp, spread = (-1).dp, offset = DpOffset(0.dp, 4.dp),
+            color = if (dark) Color(0x29040917) else Color(0x16496393),
+        ),
+    ).clip(FeatureCardShape).drawWithCache {
+        // Let the soft background glow through the card without blurring the text or controls.
+        val tint = Brush.horizontalGradient(
+            0f to colors.surface.copy(alpha = .82f),
+            .45f to colors.surface.copy(alpha = .63f),
+            1f to palette.cardEnd.copy(alpha = .84f),
+        )
+        val sheen = Brush.verticalGradient(
+            listOf(Color.White.copy(alpha = if (dark) .055f else .34f), Color.White.copy(alpha = 0f)),
+        )
+        onDrawBehind {
+            drawRect(tint)
+            drawRect(sheen)
+        }
+    }.border(.85.dp, edge, FeatureCardShape)
+}
+
 @Composable
 private fun FeatureCard(
     feature: HomeFeature,
@@ -205,7 +238,7 @@ private fun FeatureCard(
         modifier = Modifier.fillMaxWidth()
             .heightIn(min = minHeight)
             .appPressScale(interaction, pressedScale = 0.99f)
-            .homeCardBackground(colors, palette)
+            .featureGlass(colors, palette, darkTheme)
             .clickable(
                 interactionSource = interaction, indication = null, role = Role.Button,
                 onClickLabel = feature.directSecondaryAction?.title ?: "查看${feature.destination.title}",

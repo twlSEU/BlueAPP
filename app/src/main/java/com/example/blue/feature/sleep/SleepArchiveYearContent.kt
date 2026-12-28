@@ -48,19 +48,14 @@ internal fun SleepArchiveYearContent(
 ) {
     val grouped = remember(records) { records.orEmpty().groupBy { it.recordDate.monthValue } }
     val months = if (year == today.year) (today.monthValue downTo 1).toList() else (1..12).toList()
-    SleepPage(showTopBar, onBack, "睡眠", actions = {
-        SleepYearPicker(year, onYear)
-        if (onAdd != null) {
-            IconButton(onAdd, Modifier.size(41.dp).background(SleepBlue, CircleShape)) {
-                Icon(painterResource(R.drawable.ic_home_add), "记录睡眠", Modifier.size(23.dp), Color.White)
-            }
-        }
+    SleepPage(showTopBar, onBack, onAdd, periodSelector = {
+        SleepYearPicker(year, onYearChange = onYear)
     }) {
         if (records == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = SleepBlue) }
         } else {
             LazyColumn(Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 15.dp, end = 15.dp, top = 4.dp, bottom = 22.dp)) {
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 7.dp, bottom = 22.dp)) {
                 item("overview") {
                     SleepOverview("年度平均入睡", remember(records) { records.sleepStatistics() })
                     Row(Modifier.fillMaxWidth().padding(start = 3.dp, top = 21.dp, bottom = 8.dp, end = 20.dp),

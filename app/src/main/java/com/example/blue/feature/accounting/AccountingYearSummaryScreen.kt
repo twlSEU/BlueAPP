@@ -77,6 +77,8 @@ import com.example.blue.data.repository.AccountCategoryAggregate
 import com.example.blue.data.repository.AccountMonthlyAggregate
 import com.example.blue.data.repository.AccountPeriodSummary
 import com.example.blue.data.repository.AccountRepository
+import com.example.blue.feature.common.RecordPeriodButton
+import com.example.blue.feature.common.RecordPeriodHeader
 import com.example.blue.feature.common.appScaffoldContentWindowInsets
 import com.example.blue.model.AccountType
 import com.example.blue.ui.theme.BlueTheme
@@ -92,6 +94,7 @@ fun AccountingYearSummaryScreen(
     repository: AccountRepository,
     onBack: () -> Unit,
     showTopBar: Boolean = true,
+    onAddEntry: (() -> Unit)? = null,
 ) {
     val factory = remember(repository) { AccountingYearSummaryViewModel.factory(repository) }
     val summaryViewModel: AccountingYearSummaryViewModel = viewModel(
@@ -104,6 +107,7 @@ fun AccountingYearSummaryScreen(
         topics = { TopicSummaryCard(repository.topics, topicState) },
         uiState = uiState,
         onYearChange = summaryViewModel::selectYear,
+        onAddEntry = onAddEntry,
         onRetry = summaryViewModel::retry, onBack = onBack, showTopBar = showTopBar,
     )
 }
@@ -115,6 +119,7 @@ private fun AccountingYearSummaryContent(
     onRetry: () -> Unit,
     onBack: () -> Unit,
     showTopBar: Boolean,
+    onAddEntry: (() -> Unit)?,
     topics: @Composable () -> Unit = {},
 ) {
     var showYears by rememberSaveable { mutableStateOf(false) }
@@ -137,12 +142,16 @@ private fun AccountingYearSummaryContent(
         Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 modifier = Modifier.widthIn(max = 600.dp).fillMaxSize(),
-                contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 26.dp),
+                contentPadding = PaddingValues(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 26.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item(key = "year-selector") {
-                    AccountingHeader(title = "总结", onBack = if (showTopBar) onBack else null) {
-                        AccountingPeriodButton("${uiState.year}年") { showYears = true }
+                    RecordPeriodHeader("新增账目", onAddEntry, if (showTopBar) onBack else null) {
+                        RecordPeriodButton("${uiState.year}年") { showYears = true }
+                    }
+                    if (!uiState.isLoading && uiState.errorMessage == null && !uiState.isEmpty) {
+                        Spacer(Modifier.height(7.dp))
+                        AccountingSummaryCard(uiState.summary, "年度结余", hidden, balanceFirst = true) { hidden = !hidden }
                     }
                 }
                 when {
@@ -162,9 +171,6 @@ private fun AccountingYearSummaryContent(
                         val currentYear = uiState.year == today.year
                         val monthDivisor = if (currentYear) today.monthValue else 12
                         val dayDivisor = if (currentYear) today.dayOfYear else Year.of(uiState.year).length()
-                        item(key = "year-total") {
-                            AccountingSummaryCard(summary, "年度结余", hidden, balanceFirst = true) { hidden = !hidden }
-                        }
                         item(key = "year-trend") {
                             CashFlowTrendCard(uiState.year, uiState.months, monthDivisor)
                         }
@@ -566,7 +572,7 @@ private fun accountingSummaryPreviewState(): AccountingYearSummaryUiState {
 private fun AccountingYearSummaryScreenPreview() {
     BlueTheme(darkTheme = false) {
         AccountingPager(initialPage = 2) {
-            AccountingYearSummaryContent(accountingSummaryPreviewState(), {}, {}, {}, showTopBar = false)
+            AccountingYearSummaryContent(accountingSummaryPreviewState(), {}, {}, {}, showTopBar = false, onAddEntry = {})
         }
     }
 }
@@ -594,7 +600,7 @@ private fun AccountingSummaryCategoriesPreview() {
 @Composable
 private fun AccountingYearSummaryEmptyPreview() {
     BlueTheme(darkTheme = false) {
-        AccountingYearSummaryContent(AccountingYearSummaryUiState(year = 2026, isLoading = false), {}, {}, {}, showTopBar = true)
+        AccountingYearSummaryContent(AccountingYearSummaryUiState(year = 2026, isLoading = false), {}, {}, {}, showTopBar = true, onAddEntry = {})
     }
 }
 

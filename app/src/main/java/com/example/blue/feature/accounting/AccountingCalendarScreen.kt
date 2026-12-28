@@ -2,7 +2,6 @@ package com.example.blue.feature.accounting
 
 import android.widget.Toast
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -37,7 +36,13 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.blue.R
 import com.example.blue.core.util.AmountUtils
 import com.example.blue.data.repository.AccountRepository
+import com.example.blue.feature.common.CalendarCellShape
+import com.example.blue.feature.common.CalendarDayTile
+import com.example.blue.feature.common.CalendarPanel
+import com.example.blue.feature.common.CalendarWeekdays
 import com.example.blue.feature.common.DeleteConfirmationDialog
+import com.example.blue.feature.common.RecordPeriodButton
+import com.example.blue.feature.common.RecordPeriodHeader
 import com.example.blue.model.AccountSummary
 import com.example.blue.model.AccountType
 import com.example.blue.ui.theme.BlueTheme
@@ -50,12 +55,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 private val ExpenseShades = listOf(
-    Color(0xFFEAF3FD), Color(0xFFDCEBFC), Color(0xFFCBE1FC), Color(0xFFADCEFA), Color(0xFF5C80AF),
+    Color(0xFFEDF4FE), Color(0xFFDBEBFF), Color(0xFFBEDAFF), Color(0xFF92BFF9), Color(0xFF548EE1),
 )
-private val CalendarSecondary = Color(0xFF50667E)
-private val TodayOutline = Color(0xFF779BCB)
-private val CalendarCellShape = RoundedCornerShape(7.dp)
-
 @Composable
 internal fun AccountingCalendarScreen(
     repository: AccountRepository,
@@ -152,16 +153,16 @@ private fun AccountingCalendarContent(
 ) {
     var hidden by rememberSaveable { mutableStateOf(false) }
     val entries = data?.entriesByDate?.get(date).orEmpty()
-    Box(Modifier.fillMaxSize().background(BrowseBackground), contentAlignment = Alignment.TopCenter) {
+    Box(Modifier.fillMaxSize().background(Color(0xFFF1F5FC)), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             Modifier.widthIn(max = 600.dp).fillMaxSize(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 22.dp),
+            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 22.dp),
         ) {
             item(key = "month-header") {
-                AccountingHeader("年月", onAdd) {
-                    AccountingPeriodButton("${date.year}年${date.monthValue}月", onChooseMonth)
+                RecordPeriodHeader("新增账目", onAdd) {
+                    RecordPeriodButton("${date.year}年${date.monthValue}月", onChooseMonth)
                 }
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(7.dp))
                 AccountingSummaryCard(data?.summary, "本月支出", hidden) { hidden = !hidden }
                 Spacer(Modifier.height(14.dp))
             }
@@ -214,29 +215,11 @@ private fun ExpenseCalendar(
 ) {
     val month = YearMonth.from(selected)
     val weeks = remember(month) { calendarWeeks(month) }
-    Column(
-        Modifier.fillMaxWidth().background(BrowseSurface, RoundedCornerShape(19.dp))
-            .padding(horizontal = 6.dp, vertical = 14.dp),
+    CalendarPanel(
+        title = "支出日历", shades = ExpenseShades, low = "少", high = "多",
+        legend = "每日支出由少到多，按20、30、50、100元分为五档",
     ) {
-        Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                "支出日历", Modifier.weight(1f), color = BrowseText, fontWeight = FontWeight.Bold,
-                fontSize = 18.sp, maxLines = 1, autoSize = TextAutoSize.StepBased(12.sp, 18.sp),
-            )
-            ExpenseScale()
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp)) {
-            listOf("一", "二", "三", "四", "五", "六", "日").forEach { label ->
-                Text(
-                    label, Modifier.weight(1f), textAlign = TextAlign.Center, color = BrowseMuted,
-                    fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Medium,
-                )
-            }
-        }
+        CalendarWeekdays()
         weeks.forEach { week ->
             Row(Modifier.fillMaxWidth()) {
                 week.forEach { day ->
@@ -252,23 +235,6 @@ private fun ExpenseCalendar(
 }
 
 @Composable
-private fun ExpenseScale() {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.semantics(mergeDescendants = true) {
-            contentDescription = "每日支出由少到多，按20、30、50、100元分为五档"
-        },
-    ) {
-        Text("少", Modifier.padding(end = 4.dp), color = BrowseMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-        ExpenseShades.forEach { shade ->
-            Box(Modifier.size(12.dp).background(shade, RoundedCornerShape(3.dp)))
-        }
-        Text("多", Modifier.padding(start = 4.dp), color = BrowseMuted, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-    }
-}
-
-@Composable
 private fun ExpenseDateCell(
     day: LocalDate,
     today: LocalDate,
@@ -280,61 +246,27 @@ private fun ExpenseDateCell(
 ) {
     val isToday = inMonth && day == today
     val level = if (inMonth) calendarExpenseLevel(expense) else null
-    val background = level?.let { ExpenseShades[it] } ?: Color.Transparent
-    val dark = level == ExpenseShades.lastIndex
-    val amount = remember(expense) { calendarExpenseLabel(expense) }
     val description = buildString {
         append("${day.year}年${day.monthValue}月${day.dayOfMonth}日")
         if (isToday) append("，今天")
         if (level != null) append("，支出${AmountUtils.formatCents(expense)}元")
     }
-    val outline = when {
-        selected && !isToday -> Modifier.border(1.5.dp, BrowseAccent, CalendarCellShape)
-        isToday -> Modifier.border(1.dp, TodayOutline, CalendarCellShape)
-        else -> Modifier
-    }
-    val dayColor = when {
-        dark -> Color.White
-        !inMonth || day > today -> Color(0xFF8593A9)
-        isToday && level == null -> Color(0xFF597DA8)
-        else -> BrowseText
-    }
-    val captionColor = when {
-        dark -> Color.White
-        isToday && level == null -> Color(0xFF597DA8)
-        else -> CalendarSecondary
-    }
-    // Keep the full grid slot tappable, including the gutter around each colored tile.
-    Box(
-        modifier.clip(CalendarCellShape)
+    CalendarDayTile(
+        number = day.dayOfMonth,
+        caption = when {
+            level != null -> calendarExpenseLabel(expense)
+            isToday -> "今天"
+            else -> ""
+        },
+        modifier = modifier.clip(CalendarCellShape)
             .selectable(selected, enabled = day <= today, role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = description }
-            .padding(horizontal = 3.5.dp, vertical = 5.dp),
-    ) {
-        Column(
-            Modifier.fillMaxWidth().background(background, CalendarCellShape).then(outline)
-                .heightIn(min = 42.dp).padding(horizontal = 1.dp, vertical = 3.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Text(
-                day.dayOfMonth.toString(), color = dayColor, fontWeight = FontWeight.SemiBold,
-                fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.sp, maxLines = 1,
-                autoSize = TextAutoSize.StepBased(10.sp, 15.sp),
-            )
-            Text(
-                when {
-                    level != null -> amount
-                    isToday -> "今天"
-                    else -> ""
-                },
-                Modifier.fillMaxWidth(), color = captionColor,
-                fontSize = 11.sp, lineHeight = 15.sp, fontWeight = FontWeight.Medium,
-                letterSpacing = 0.sp, textAlign = TextAlign.Center, maxLines = 1, softWrap = false,
-                autoSize = TextAutoSize.StepBased(5.sp, 11.sp, 0.5.sp),
-            )
-        }
-    }
+            .semantics { contentDescription = description },
+        fill = level?.let { ExpenseShades[it] } ?: Color.Transparent,
+        muted = !inMonth || day > today,
+        lightText = level == ExpenseShades.lastIndex,
+        selected = selected,
+        today = isToday,
+    )
 }
 
 @Composable
@@ -431,12 +363,12 @@ private fun CalendarMonthPicker(
 @Preview(name = "年月 · 大字体", widthDp = 390, heightDp = 1000, fontScale = 1.5f, showBackground = true)
 @Composable
 private fun AccountingCalendarPreview() {
-    val date = LocalDate.of(2026, 12, 26)
+    val date = LocalDate.of(2026, 12, 28)
     val item = accountingBrowsePreviewState().items.first { it.entry.type == AccountType.EXPENSE }
     val sample = listOf(
         750L, 2180L, 1609L, 12963L, 4936L, 32515L, 572L, 0L, 0L, 0L, 1840L, 2378L,
         14500L, 9408L, 4014L, 9077L, 3128L, 5705L, 110538L, 28575L, 35286L, 49492L,
-        10131L, 122392L,
+        10131L, 122392L, 0L, 0L, 862L, 3867L,
     ).mapIndexedNotNull { index, cents ->
         if (cents == 0L) null else item.copy(
             entry = item.entry.copy(id = "sample-$index", entryDate = date.withDayOfMonth(index + 1), amountInCents = cents),
