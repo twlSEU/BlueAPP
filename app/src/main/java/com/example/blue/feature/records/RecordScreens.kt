@@ -18,8 +18,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.example.blue.feature.common.RefinedDropdown
+import com.example.blue.feature.common.RefinedMenuItem
+import com.example.blue.feature.common.RefinedMenuDivider
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -45,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.blue.R
 import com.example.blue.data.local.entity.NumericRecordEntity
+import com.example.blue.data.local.entity.RecordKind
 import com.example.blue.data.local.entity.RecordTypeEntity
 import com.example.blue.data.local.entity.RecordTypeOverview
 import com.example.blue.data.repository.RecordRepository
@@ -63,13 +65,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-fun RecordListScreen(repository: RecordRepository, onOpenType: (String) -> Unit, onCreateType: () -> Unit, onBack: () -> Unit) {
+fun RecordListScreen(repository: RecordRepository, onOpenType: (String) -> Unit, onCreateType: () -> Unit, onBack: () -> Unit, onQuickAdd: (String) -> Unit = onOpenType) {
     val types by remember(repository) { repository.observeTypes() }.collectAsStateWithLifecycle(initialValue = null)
-    RecordListContent(types, onOpenType, onCreateType, onBack)
+    RecordListContent(types, onOpenType, onCreateType, onBack, onQuickAdd)
 }
 
 @Composable
-private fun RecordListContent(types: List<RecordTypeOverview>?, onOpenType: (String) -> Unit, onCreateType: () -> Unit, onBack: () -> Unit) {
+private fun RecordListContent(types: List<RecordTypeOverview>?, onOpenType: (String) -> Unit, onCreateType: () -> Unit, onBack: () -> Unit, onQuickAdd: (String) -> Unit = onOpenType) {
     RecordPage("记录", onBack, onCreateType, "新增记录项目") { padding ->
         LazyColumn(
             Modifier.widthIn(max = 600.dp).fillMaxSize().padding(padding),
@@ -79,7 +81,7 @@ private fun RecordListContent(types: List<RecordTypeOverview>?, onOpenType: (Str
             item {
                 Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("看见每一点变化", fontSize = 23.sp, lineHeight = 31.sp, fontWeight = FontWeight.SemiBold, color = RefinedInk)
-                    Text("体重、饮水、运动，为日常留下刻度", fontSize = 12.sp, lineHeight = 19.sp, color = RefinedMuted)
+                    Text("用数值和照片，留住每一天的变化", fontSize = 12.sp, lineHeight = 19.sp, color = RefinedMuted)
                 }
             }
             when {
@@ -90,21 +92,25 @@ private fun RecordListContent(types: List<RecordTypeOverview>?, onOpenType: (Str
                 else -> items(types, key = { it.id }) { type ->
                     RefinedCard(Modifier.clickable { onOpenType(type.id) }) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Box(Modifier.size(46.dp).background(RefinedTeal.copy(alpha = 0.08f), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
+                            if (type.latestPhoto != null) RecordImage(type.latestPhoto, "最近照片", Modifier.size(66.dp))
+                            else Box(Modifier.size(46.dp).background(RefinedTeal.copy(alpha = 0.08f), RoundedCornerShape(15.dp)), contentAlignment = Alignment.Center) {
                                 Icon(painterResource(R.drawable.ic_records), null, Modifier.size(25.dp), tint = RefinedTeal)
                             }
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(type.name, fontSize = 18.sp, lineHeight = 25.sp, fontWeight = FontWeight.SemiBold, color = RefinedInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text("${type.recordCount} 次记录", fontSize = 12.sp, lineHeight = 18.sp, color = RefinedMuted)
+                                Text("已记录 ${type.dayCount} 天 · ${type.recordCount} 次", fontSize = 12.sp, lineHeight = 18.sp, color = RefinedMuted)
                             }
-                            RecordChevron()
+                            Surface(onClick = { onQuickAdd(type.id) }, shape = CircleShape, color = RefinedTeal.copy(.09f)) {
+                                Text("＋记录", Modifier.padding(horizontal = 14.dp, vertical = 13.dp), fontSize = 14.sp, color = RefinedTeal)
+                            }
                         }
-                        val value = type.latestValue
-                        if (value == null) {
-                            Text("还没有数据，点击记录第一次", fontSize = 13.sp, lineHeight = 20.sp, color = RefinedMuted)
-                        } else {
-                            RecordValue(value, type.unit)
-                            Text("最近记录 · ${recordDateLabel(requireNotNull(type.latestRecordedAt))}", fontSize = 12.sp, lineHeight = 18.sp, color = RefinedMuted)
+                        type.latestValue?.let { RecordValue(it, type.unit) }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text(type.latestRecordedAt?.let { "最近 · ${recordDateLabel(it, "M月d日 HH:mm")}" } ?: type.kind.label,
+                                Modifier.weight(1f), fontSize = 12.sp, color = RefinedMuted)
+                            type.reminderMinute?.let {
+                                Text("${daysLabel(type.reminderDays)} ${timeLabel(it)} 提醒", fontSize = 12.sp, color = RefinedTeal)
+                            }
                         }
                     }
                 }
@@ -169,19 +175,24 @@ private fun RecordDetailContent(
     val latest = remember(records) { recentRecordPoints(records).lastOrNull() }
     RecordPage(
         title = type?.name ?: "记录详情", onBack = onBack,
-        onAdd = onCreateRecord.takeIf { type != null }, addLabel = "新增数据",
+        onAdd = onCreateRecord.takeIf { type != null }, addLabel = "新增记录",
         action = if (type == null) null else ({
             Box {
                 IconButton(onClick = { menuExpanded = true }) {
                     Icon(painterResource(R.drawable.ic_home_edit), "管理记录项目", Modifier.size(21.dp), tint = RefinedInk)
                 }
-                DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }, shape = RoundedCornerShape(18.dp), containerColor = Color.White) {
-                    DropdownMenuItem(text = { Text("编辑项目") }, onClick = { menuExpanded = false; onEditType() })
-                    DropdownMenuItem(text = { Text("删除项目") }, onClick = { menuExpanded = false; onDeleteType() })
+                RefinedDropdown(menuExpanded, { menuExpanded = false }) {
+                    RefinedMenuItem("编辑项目") { menuExpanded = false; onEditType() }
+                    RefinedMenuDivider()
+                    RefinedMenuItem("删除项目", destructive = true) { menuExpanded = false; onDeleteType() }
                 }
             }
         }),
     ) { padding ->
+        if (type != null && type.kind != RecordKind.NUMBER) {
+            PhotoHistory(type, records, padding, onCreateRecord, onEditRecord)
+            return@RecordPage
+        }
         LazyColumn(
             Modifier.widthIn(max = 600.dp).fillMaxSize().padding(padding),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 100.dp),
@@ -194,7 +205,7 @@ private fun RecordDetailContent(
                 else -> {
                     item {
                         RefinedCard(title = "最近记录", subtitle = recordDateLabel(latest.recordedAt, "yyyy年M月d日 HH:mm"), iconRes = R.drawable.ic_records, accent = RefinedTeal) {
-                            RecordValue(latest.value, type.unit)
+                            RecordValue(requireNotNull(latest.value), type.unit)
                         }
                     }
                     item {
@@ -214,7 +225,7 @@ private fun RecordDetailContent(
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Text(recordDateLabel(record.recordedAt, "yyyy年M月d日 HH:mm"), fontSize = 12.sp, lineHeight = 18.sp, color = RefinedMuted)
-                                    Text("${formatRecordValue(record.value)} ${type.unit}".trim(), fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, color = RefinedInk, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    record.value?.let { Text("${formatRecordValue(it)} ${type.unit}".trim(), fontSize = 21.sp, lineHeight = 29.sp, fontWeight = FontWeight.SemiBold, color = RefinedInk, maxLines = 2, overflow = TextOverflow.Ellipsis) }
                                     if (record.note.isNotBlank()) Text(record.note, fontSize = 13.sp, lineHeight = 20.sp, color = RefinedMuted, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 }
                                 RecordChevron()

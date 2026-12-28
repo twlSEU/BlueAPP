@@ -12,19 +12,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.blue.R
+import com.example.blue.feature.common.RefinedDropdown
+import com.example.blue.feature.common.RefinedMenuItem
 import com.example.blue.data.local.entity.SleepRecordEntity
 import com.example.blue.data.local.entity.SleepSource
 import com.example.blue.data.repository.SleepRepository
@@ -128,13 +125,12 @@ internal fun SleepYearPicker(year: Int, compact: Boolean = false, onYearChange: 
         } else {
             RecordPeriodButton("${year}年") { expanded = true }
         }
-        DropdownMenu(expanded, { expanded = false }, modifier = Modifier.heightIn(max = 330.dp),
-            containerColor = Color.White, shape = SleepShape) {
+        RefinedDropdown(expanded, { expanded = false }, Modifier.heightIn(max = 330.dp)) {
             for (option in current downTo minOf(year, 1970)) {
-                DropdownMenuItem(
-                    text = { Text("${option}年", color = if (option == year) SleepBlue else SleepInk) },
-                    onClick = { expanded = false; onYearChange(option) },
-                )
+                RefinedMenuItem("${option}年", option == year) {
+                    expanded = false
+                    onYearChange(option)
+                }
             }
         }
     }
@@ -151,59 +147,6 @@ internal fun SleepCard(modifier: Modifier = Modifier, content: @Composable Colum
         .border(1.dp, Color.White, SleepShape).padding(15.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 }
-
-// The illustration scales with the card, leaving the left side clear for large time values.
-internal fun Modifier.nightSky() = clip(RoundedCornerShape(22.dp)).drawWithCache {
-    val w = size.width
-    val h = size.height
-    val wash = Brush.linearGradient(listOf(Color(0xFFFBFDFF), Color(0xFFD7EBFF), Color(0xFFB3D0FD)))
-    val radius = minOf(w * .091f, h * .20f)
-    val center = Offset(w * .818f, h * .343f)
-    val moon = Path.combine(
-        PathOperation.Difference,
-        Path().apply { addOval(androidx.compose.ui.geometry.Rect(center, radius)) },
-        Path().apply { addOval(androidx.compose.ui.geometry.Rect(center + Offset(.48f, -.42f) * radius, radius * .89f)) },
-    )
-    val glow = Brush.radialGradient(listOf(Color.White.copy(.7f), Color.White.copy(0f)), center, radius * 1.9f)
-    val lunar = Brush.linearGradient(listOf(Color.White, Color(0xFF76ACFF)), center - Offset(radius, radius), center + Offset(radius, radius))
-    val waves = List(3) { i ->
-        val start = w * (.42f + .09f * i)
-        val end = h * (.43f + i * .18f)
-        Path().apply {
-            moveTo(start, h)
-            cubicTo(w * .72f, h * (.84f - .08f * i), w * .80f, end, w, end)
-            lineTo(w, h)
-            close()
-        }
-    }
-    val waveColors = listOf(Color(0x384086F8), Color(0x544E9EFF), Color(0x707CA8FF))
-    onDrawBehind {
-        drawRect(wash)
-        drawCircle(glow, radius * 1.9f, center)
-        drawPath(moon, lunar)
-        drawPath(moon, Color.White.copy(.9f), style = Stroke(1.dp.toPx()))
-        fun star(x: Float, y: Float, r: Float) {
-            val c = Offset(x * w, y * h)
-            val a = r * radius
-            val path = Path().apply {
-                moveTo(c.x, c.y - a)
-                quadraticTo(c.x, c.y, c.x + a * .8f, c.y)
-                quadraticTo(c.x, c.y, c.x, c.y + a)
-                quadraticTo(c.x, c.y, c.x - a * .8f, c.y)
-                quadraticTo(c.x, c.y, c.x, c.y - a)
-            }
-            drawPath(path, Color.White)
-        }
-        star(.683f, .28f, .17f)
-        star(.893f, .14f, .21f)
-        star(.935f, .32f, .105f)
-        star(.72f, .53f, .13f)
-        waves.forEachIndexed { i, wave ->
-            drawPath(wave, waveColors[i])
-            drawPath(wave, Color.White.copy(.75f), style = Stroke(.85.dp.toPx()))
-        }
-    }
-}.border(1.dp, Color.White.copy(.86f), RoundedCornerShape(22.dp))
 
 @Composable
 internal fun SleepOverview(label: String, stats: SleepStatistics) {

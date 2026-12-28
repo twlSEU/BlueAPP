@@ -201,6 +201,19 @@ fun LifeRecordNavHost(
                     onBack = navController::navigateUpFromClick,
                     onOpenPayments = { navController.navigateFromClick("payments") },
                     onBackup = { requestedAction = it },
+                    onDiaryAnalysis = { navController.navigateFromClick("diary/analysis") },
+                )
+            }
+            composable("diary/analysis") {
+                com.example.blue.feature.diary.DiaryAnalysisSettings(container.diaryPhotoAnalysis, navController::navigateUpFromClick)
+            }
+            composable("diary/labels/{tag}") { entry ->
+                DiaryBrowseScreen(
+                    repository = container.diaryRepository, imageStorage = container.diaryImageStorage,
+                    onOpenDiary = { id -> navController.navigateFromClick("diary/editor/$id") },
+                    onBack = navController::navigateUpFromClick, searchOpen = true,
+                    onCloseSearch = navController::navigateUpFromClick,
+                    initialTag = entry.arguments?.getString("tag"),
                 )
             }
             composable(AppDestination.Diary.route) {
@@ -220,6 +233,7 @@ fun LifeRecordNavHost(
                 RecordListScreen(
                     repository = container.recordRepository,
                     onOpenType = { navController.navigateFromClick("records/detail/$it") },
+                    onQuickAdd = { navController.navigateFromClick("records/$it/entry/new") },
                     onCreateType = { navController.navigateFromClick("records/type-editor/new") },
                     onBack = navController::navigateUpFromClick,
                 )
@@ -355,6 +369,7 @@ fun LifeRecordNavHost(
                     repository = container.diaryRepository,
                     imageStorage = container.diaryImageStorage,
                     diaryId = id,
+                    onSearchTag = { navController.navigateFromClick("diary/labels/${android.net.Uri.encode(it)}") },
                     onShowMessage = showGlobalMessage,
                     onSaved = navController::navigateUpFromClick,
                     onBack = navController::navigateUpFromClick,

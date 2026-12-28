@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.example.blue.core.database.AppDatabase
 import com.example.blue.data.local.DiaryImageStorage
+import com.example.blue.feature.diary.DiaryPhotoAnalysis
 import com.example.blue.data.local.DiaryStopWordPreferences
 import com.example.blue.data.local.TimeImageStorage
 import com.example.blue.data.backup.BackupManager
@@ -23,6 +24,7 @@ import com.example.blue.data.repository.OfflineRecordRepository
 interface AppContainer {
     val homeRepository: HomeRepository
     val diaryRepository: DiaryRepository
+    val diaryPhotoAnalysis: DiaryPhotoAnalysis
     val accountRepository: AccountRepository
     val diaryImageStorage: DiaryImageStorage
     val diaryStopWordPreferences: DiaryStopWordPreferences
@@ -49,10 +51,13 @@ class DefaultAppContainer(context: Context) : AppContainer {
         OfflineHomeRepository(database.homeDao())
     }
 
+    override val diaryPhotoAnalysis by lazy { DiaryPhotoAnalysis(context.applicationContext, database.diaryDao()) }
+
     override val diaryRepository: DiaryRepository by lazy {
         OfflineDiaryRepository(
             database = database,
             diaryDao = database.diaryDao(),
+            onPhotosChanged = { diaryPhotoAnalysis.request(fresh = true) },
         )
     }
 
@@ -80,7 +85,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
     }
 
     override val recordRepository: RecordRepository by lazy {
-        OfflineRecordRepository(database.recordDao())
+        OfflineRecordRepository(database, context.applicationContext)
     }
 
     override val backupManager: BackupManager by lazy {
@@ -89,6 +94,7 @@ class DefaultAppContainer(context: Context) : AppContainer {
             database = database,
             imageStorage = diaryImageStorage,
             timeImageStorage = timeImageStorage,
+            onDiaryPhotosRestored = { diaryPhotoAnalysis.request() },
         )
     }
 

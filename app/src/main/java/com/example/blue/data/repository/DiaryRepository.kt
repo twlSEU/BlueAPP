@@ -1,5 +1,6 @@
 package com.example.blue.data.repository
 
+import com.example.blue.data.local.dao.DiaryPhotoRow
 import com.example.blue.data.local.entity.DiaryEntity
 import com.example.blue.data.local.entity.DiaryImageEntity
 import com.example.blue.data.local.entity.DiaryWithImages
@@ -54,6 +55,9 @@ data class DiaryContentBatchItem(
 )
 
 interface DiaryRepository {
+    fun photoRows(filter: DiaryBrowseFilter): Flow<List<DiaryPhotoRow>>
+    fun photoRow(path: String): Flow<DiaryPhotoRow?>
+
     fun observeYear(year: Int): Flow<List<DiaryWithImages>>
 
     fun observeMonth(yearMonth: YearMonth): Flow<List<DiaryWithImages>>

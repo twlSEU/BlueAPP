@@ -47,7 +47,7 @@ import kotlin.math.log10
 import kotlin.math.max
 
 internal fun recentRecordPoints(records: List<NumericRecordEntity>): List<NumericRecordEntity> =
-    records.sortedWith(compareBy<NumericRecordEntity> { it.recordedAt }.thenBy { it.createdAt }.thenBy { it.id })
+    records.filter { it.value != null }.sortedWith(compareBy<NumericRecordEntity> { it.recordedAt }.thenBy { it.createdAt }.thenBy { it.id })
         .takeLast(7)
 
 internal data class RecordChartRange(val minimum: Double, val maximum: Double)
@@ -87,9 +87,9 @@ internal fun recordAxisLabel(value: Double, span: Double): String {
 internal fun RecordLineChart(records: List<NumericRecordEntity>, unit: String) {
     val points = remember(records) { recentRecordPoints(records) }
     if (points.isEmpty()) return
-    val range = remember(points) { recordChartRange(points.map { it.value }) }
+    val range = remember(points) { recordChartRange(points.mapNotNull { it.value }) }
     val datePattern = if (points.map { recordDateLabel(it.recordedAt, "yyyy-MM-dd") }.distinct().size == 1) "HH:mm" else "M/d"
-    val description = points.joinToString("；") { "${recordDateLabel(it.recordedAt)}，${formatRecordValue(it.value)} $unit" }
+    val description = points.joinToString("；") { "${recordDateLabel(it.recordedAt)}，${formatRecordValue(requireNotNull(it.value))} $unit" }
     Column(Modifier.fillMaxWidth().semantics { contentDescription = "最近 ${points.size} 次记录趋势。$description" }) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Column(Modifier.width(46.dp).height(180.dp), verticalArrangement = Arrangement.SpaceBetween) {
@@ -110,7 +110,7 @@ internal fun RecordLineChart(records: List<NumericRecordEntity>, unit: String) {
                 val offsets = points.mapIndexed { index, point ->
                     Offset(
                         size.width * (index + 0.5f) / points.size,
-                        (bottom * (1 - (point.value - range.minimum) / (range.maximum - range.minimum))).toFloat(),
+                        (bottom * (1 - (requireNotNull(point.value) - range.minimum) / (range.maximum - range.minimum))).toFloat(),
                     )
                 }
                 val line = Path().apply {

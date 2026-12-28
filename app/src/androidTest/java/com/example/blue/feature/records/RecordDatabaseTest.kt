@@ -1,6 +1,10 @@
 package com.example.blue.feature.records
 
+import android.graphics.Bitmap
 import android.net.Uri
+import com.example.blue.data.local.RecordPhotos
+import com.example.blue.data.local.entity.RecordKind
+import com.example.blue.data.repository.OfflineRecordRepository
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -55,7 +59,7 @@ class RecordDatabaseTest {
         dao.upsertRecord(record("other", "water", 100, 500.0))
         dao.upsertRecord(record("entry", "weight", 100, 64.0))
         assertEquals(1, dao.observeTypes().first().first { it.id == "weight" }.recordCount)
-        assertEquals(64.0, dao.getRecord("entry")!!.value, 0.0)
+        assertEquals(64.0, dao.getRecord("entry")!!.value!!, 0.0)
         dao.deleteType("weight")
         assertNull(dao.getRecord("entry"))
         assertNotNull(dao.getRecord("other"))
@@ -79,12 +83,62 @@ class RecordDatabaseTest {
             manager.restore(uri, RestoreMode.MERGE)
             assertEquals(1, dao.getAllTypes().size)
             assertEquals(1, dao.getAllRecords().size)
-            assertEquals(65.25, dao.getRecord("entry")!!.value, 0.0)
+            assertEquals(65.25, dao.getRecord("entry")!!.value!!, 0.0)
             dao.upsertType(type("temporary"))
             manager.restore(uri, RestoreMode.REPLACE)
             assertNull(dao.getType("temporary"))
             assertNotNull(dao.getRecord("entry"))
         } finally { file.delete() }
+    }
+
+    @Test
+    fun privatePhotoBackupMergeReplacementAndDelete() = runBlocking {
+        val dao = database.recordDao()
+        val repo = OfflineRecordRepository(database, context)
+        val storage = RecordPhotos(context)
+        val photoType = type("selfie").copy(kind = RecordKind.PHOTO, unit = "", reminderMinute = 500,
+            reminderDays = 96, cameraGuide = true)
+        val manager = BackupManager(context, database, DiaryImageStorage(context), TimeImageStorage(context))
+        val archive = File.createTempFile("backup", ".zip", context.cacheDir)
+        val image = File.createTempFile("test-photo", ".png", context.cacheDir)
+        try {
+            image.outputStream().use { Bitmap.createBitmap(80, 120, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
+            repo.saveType(photoType)
+            val entry = record("one", "selfie", 150, 0.0).copy(value = null, note = "第一天")
+            repo.saveRecord(entry, Uri.fromFile(image))
+            val name = requireNotNull(dao.getRecord("one")?.photo)
+            val original = storage.file(name)
+            assertArrayEquals(image.readBytes(), original.readBytes())
+            assertNull(dao.observeTypes().first().single().latestValue)
+            assertEquals(name, dao.previousPhoto("selfie", 160, null))
+            assertNull(dao.previousPhoto("selfie", 120, null))
+            assertTrue(dao.recordedBetween("selfie", 150, 170))
+            assertFalse(dao.recordedBetween("selfie", 100, 150))
+            assertEquals(name, dao.observeTypes().first().single().latestPhoto)
+            val uri = Uri.fromFile(archive)
+            manager.exportTo(uri)
+            assertEquals(1, manager.inspect(uri).imageCount)
+            repo.deleteType("selfie")
+            assertFalse(original.exists())
+            manager.restore(uri, RestoreMode.REPLACE)
+            val first = storage.file(requireNotNull(dao.getRecord("one")?.photo))
+            assertArrayEquals(image.readBytes(), first.readBytes())
+            manager.restore(uri, RestoreMode.MERGE)
+            assertFalse(first.exists())
+            assertEquals(photoType, dao.getType("selfie"))
+            val restored = dao.getAllRecords().single()
+            assertEquals(entry, restored.copy(photo = null))
+            val copy = storage.file(requireNotNull(restored.photo))
+            assertArrayEquals(image.readBytes(), copy.readBytes())
+            repo.deleteRecord(restored.id)
+            assertFalse(copy.exists())
+            assertTrue(image.exists())
+        } finally {
+            repo.deleteType("selfie")
+            archive.delete()
+            image.delete()
+        }
+        Unit
     }
 
     private fun type(id: String) = RecordTypeEntity(id, id, "kg", 1, 1)

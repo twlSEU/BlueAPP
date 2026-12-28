@@ -48,7 +48,7 @@ import com.example.blue.model.AccountType
         RecordTypeEntity::class,
         NumericRecordEntity::class,
     ],
-    version = 10,
+    version = 12,
     exportSchema = true,
 )
 @TypeConverters(DatabaseConverters::class)
@@ -314,6 +314,35 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE record_types ADD COLUMN kind TEXT NOT NULL DEFAULT 'NUMBER'")
+                db.execSQL("ALTER TABLE record_types ADD COLUMN reminderMinute INTEGER")
+                db.execSQL("ALTER TABLE record_types ADD COLUMN reminderDays INTEGER NOT NULL DEFAULT 127")
+                db.execSQL("ALTER TABLE record_types ADD COLUMN skipRecorded INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE record_types ADD COLUMN cameraGuide INTEGER NOT NULL DEFAULT 0")
+                // An image-only entry has no measurement. Keep all historical values, including zero.
+                db.execSQL("""CREATE TABLE record_entries_new (
+                    id TEXT NOT NULL PRIMARY KEY, typeId TEXT NOT NULL, value REAL,
+                    recordedAt INTEGER NOT NULL, note TEXT NOT NULL, createdAt INTEGER NOT NULL,
+                    updatedAt INTEGER NOT NULL, photo TEXT,
+                    FOREIGN KEY(typeId) REFERENCES record_types(id) ON DELETE CASCADE)""")
+                db.execSQL("""INSERT INTO record_entries_new
+                    SELECT id, typeId, value, recordedAt, note, createdAt, updatedAt, NULL FROM numeric_records""")
+                db.execSQL("DROP TABLE numeric_records")
+                db.execSQL("ALTER TABLE record_entries_new RENAME TO numeric_records")
+                db.execSQL("""CREATE INDEX index_numeric_records_typeId_recordedAt_createdAt_id
+                    ON numeric_records(typeId, recordedAt, createdAt, id)""")
+            }
+        }
+
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE diary_images ADD COLUMN labels TEXT")
+                db.execSQL("ALTER TABLE diary_images ADD COLUMN historical INTEGER NOT NULL DEFAULT 1")
+            }
+        }
+
         val MIGRATIONS: Array<Migration> = arrayOf(
             MIGRATION_1_2,
             MIGRATION_2_3,
@@ -324,6 +353,8 @@ abstract class AppDatabase : RoomDatabase() {
             MIGRATION_7_8,
             MIGRATION_8_9,
             MIGRATION_9_10,
+            MIGRATION_10_11,
+            MIGRATION_11_12,
         )
     }
 }

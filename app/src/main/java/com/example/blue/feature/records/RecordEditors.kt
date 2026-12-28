@@ -1,6 +1,13 @@
 package com.example.blue.feature.records
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.LocalContext
+import com.example.blue.data.local.RecordPhotos
+import com.example.blue.data.local.entity.RecordKind
+import java.io.File
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -70,6 +77,7 @@ fun RecordTypeEditorScreen(
     var initialized by rememberSaveable { mutableStateOf(typeId == null) }
     var name by rememberSaveable { mutableStateOf("") }
     var unit by rememberSaveable { mutableStateOf("") }
+    var options by rememberSaveable(stateSaver = RecordOptions.saver) { mutableStateOf(RecordOptions()) }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
     val draftId = rememberSaveable { UUID.randomUUID().toString() }
@@ -78,7 +86,13 @@ fun RecordTypeEditorScreen(
         if (typeId != null) {
             try {
                 original = repository.getType(typeId)
-                if (!initialized) original?.let { name = it.name; unit = it.unit; initialized = true }
+                if (!initialized) original?.let {
+                    name = it.name
+                    unit = it.unit
+                    options = RecordOptions(it.kind, it.reminderMinute != null, it.reminderMinute ?: options.minute,
+                        it.reminderDays, it.skipRecorded, it.cameraGuide)
+                    initialized = true
+                }
             } catch (exception: Exception) {
                 if (exception is CancellationException) throw exception
                 error = exception.message ?: "读取项目失败"
@@ -98,16 +112,22 @@ fun RecordTypeEditorScreen(
         isEditing = typeId != null, loading = loading, name = name, unit = unit, saving = saving, error = error,
         onNameChange = { name = it.take(24); error = null }, onUnitChange = { unit = it.take(12); error = null },
         onPreset = { presetName, presetUnit -> name = presetName; unit = presetUnit; error = null },
+        options = options, originalKind = original?.kind,
+        onOptions = { if (!saving) { options = it; error = null } },
         onBack = { if (!saving) onBack() },
         onSave = {
             if (!saving && !loading) {
-                if (name.isBlank()) error = "请填写项目名称" else {
+                if (name.isBlank()) error = "请填写项目名称"
+                else if (options.enabled && options.days == 0) error = "请至少选择一个提醒日"
+                else {
                     saving = true
                     scope.launch {
                         try {
                             val now = System.currentTimeMillis()
                             val id = original?.id ?: draftId
-                            repository.saveType(RecordTypeEntity(id, name, unit, original?.createdAt ?: draftCreatedAt, now))
+                            repository.saveType(RecordTypeEntity(id, name, if (options.kind == RecordKind.PHOTO) "" else unit,
+                                original?.createdAt ?: draftCreatedAt, now, options.kind, options.minute.takeIf { options.enabled },
+                                options.days.takeIf { it > 0 } ?: 127, options.skip, options.guide))
                             onShowMessage("记录项目已保存", false)
                             onSaved(id)
                         } catch (exception: Exception) {
@@ -126,6 +146,7 @@ private fun RecordTypeEditorContent(
     isEditing: Boolean, loading: Boolean, name: String, unit: String, saving: Boolean, error: String?,
     onNameChange: (String) -> Unit, onUnitChange: (String) -> Unit, onPreset: (String, String) -> Unit,
     onSave: () -> Unit, onBack: () -> Unit,
+    options: RecordOptions = RecordOptions(), originalKind: RecordKind? = null, onOptions: (RecordOptions) -> Unit = {},
 ) {
     RecordPage(if (isEditing) "编辑记录项目" else "新增记录项目", onBack) { padding ->
         Column(
@@ -135,13 +156,15 @@ private fun RecordTypeEditorContent(
             if (loading) RecordLoading() else {
                 Column(Modifier.padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("给日常一个刻度", fontSize = 23.sp, lineHeight = 32.sp, fontWeight = FontWeight.SemiBold, color = RefinedInk)
-                    Text("自定义项目和单位，记录属于你的变化。", fontSize = 13.sp, lineHeight = 20.sp, color = RefinedMuted)
+                    Text("用数字或照片，记录属于你的变化。", fontSize = 13.sp, lineHeight = 20.sp, color = RefinedMuted)
                 }
+                ProjectSettings(originalKind, options, onOptions)
                 RefinedCard {
-                    RecordField("项目名称", name, onNameChange, "例如：体重", enabled = !saving)
-                    RecordField("单位（选填）", unit, onUnitChange, "例如：kg、ml、分钟", enabled = !saving)
+                    RecordField("项目名称", name, onNameChange, if (options.kind == RecordKind.PHOTO) "例如：每日自拍" else "例如：体重", enabled = !saving)
+                    if (options.kind != RecordKind.PHOTO) RecordField("单位（选填）", unit, onUnitChange, "例如：kg、ml、分钟", enabled = !saving)
                 }
-                if (!isEditing) {
+                ReminderSettings(options, onOptions)
+                if (!isEditing && options.kind != RecordKind.PHOTO) {
                     RefinedCard(title = "从常用项目开始") {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             listOf("体重" to "kg", "饮水" to "ml", "运动" to "分钟").forEach { (presetName, presetUnit) ->
@@ -176,11 +199,25 @@ fun NumericRecordEditorScreen(
     var initialized by rememberSaveable { mutableStateOf(recordId == null) }
     var value by rememberSaveable { mutableStateOf("") }
     var note by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    val photos = remember(context) { RecordPhotos(context) }
+    var picked by rememberSaveable { mutableStateOf<Uri?>(null) }
+    var previous by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val latestPick by rememberUpdatedState(picked)
+    fun discardCapture(uri: Uri?) {
+        if (uri?.scheme != "file") return
+        val temp = File(uri.path ?: return)
+        if (temp.parentFile == context.cacheDir && temp.name.startsWith("capture_")) temp.delete()
+    }
+    val activity = context as? android.app.Activity
+    DisposableEffect(Unit) {
+        onDispose { if (activity?.isChangingConfigurations != true && !saving) discardCapture(latestPick) }
+    }
     var recordedAt by rememberSaveable {
         mutableLongStateOf(LocalDateTime.now().withSecond(0).withNano(0).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
     }
     var error by rememberSaveable { mutableStateOf<String?>(null) }
-    var saving by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var datePicker by remember { mutableStateOf(false) }
     var timePicker by remember { mutableStateOf(false) }
@@ -191,7 +228,7 @@ fun NumericRecordEditorScreen(
             type = repository.getType(typeId)
             original = recordId?.let { repository.getRecord(it) }?.takeIf { it.typeId == typeId }
             if (!initialized) original?.let {
-                value = formatRecordValue(it.value); note = it.note; recordedAt = it.recordedAt; initialized = true
+                value = it.value?.let(::formatRecordValue).orEmpty(); note = it.note; recordedAt = it.recordedAt; initialized = true
             }
         } catch (exception: Exception) {
             if (exception is CancellationException) throw exception
@@ -199,6 +236,11 @@ fun NumericRecordEditorScreen(
         } finally { loading = false }
     }
     BackHandler(enabled = saving) {}
+    LaunchedEffect(type, recordedAt) {
+        if (type != null && type?.kind != RecordKind.NUMBER) {
+            previous = repository.previousPhoto(typeId, recordedAt + 59999L, recordId)
+        }
+    }
     val missing = !loading && (type == null || (recordId != null && original == null))
     if (missing) {
         RecordPage("记录数据", onBack) { padding ->
@@ -211,18 +253,26 @@ fun NumericRecordEditorScreen(
     NumericRecordEditorContent(
         type = type, isEditing = recordId != null, loading = loading, value = value, note = note,
         recordedAt = recordedAt, saving = saving, error = error,
+        source = picked ?: original?.photo?.let { Uri.fromFile(photos.file(it)) },
+        previous = previous, onPick = { discardCapture(picked); picked = it; error = null },
         onValueChange = { value = it.take(24); error = null }, onNoteChange = { note = it.take(200); error = null },
         onPickDate = { datePicker = true }, onPickTime = { timePicker = true }, onDelete = { confirmDelete = true },
         onBack = { if (!saving) onBack() },
         onSave = {
             if (!saving && !loading) {
-                val parsed = parseRecordValue(value)
-                if (parsed == null) error = "请填写有效数字，支持小数和负数，绝对值不超过一万亿" else {
+                val kind = type?.kind
+                val parsed = if (kind != RecordKind.PHOTO) parseRecordValue(value) else null
+                if (parsed == null && kind != RecordKind.PHOTO) error = "请填写有效数字，支持小数和负数，绝对值不超过一万亿"
+                else if (kind != RecordKind.NUMBER && picked == null && original?.photo == null &&
+                    !(kind == RecordKind.BOTH && original != null)) error = "请拍照或从相册选择一张照片"
+                else {
                     saving = true
                     scope.launch {
                         try {
                             val now = System.currentTimeMillis()
-                            repository.saveRecord(NumericRecordEntity(original?.id ?: draftId, typeId, parsed, recordedAt, note, original?.createdAt ?: draftCreatedAt, now))
+                            repository.saveRecord(NumericRecordEntity(original?.id ?: draftId, typeId, parsed,
+                                recordedAt, note, original?.createdAt ?: draftCreatedAt, now, original?.photo), picked)
+                            discardCapture(picked)
                             onShowMessage("数据已保存", false)
                             onSaved()
                         } catch (exception: Exception) {
@@ -250,7 +300,7 @@ fun NumericRecordEditorScreen(
         },
     )
     if (confirmDelete) DeleteConfirmationDialog(
-        title = "删除这条数据？", message = "删除后，趋势图会根据剩余记录更新。",
+        title = "删除这条记录？", message = if (original?.photo != null) "这条记录和应用内的照片会一起删除。" else "删除后，趋势图会根据剩余记录更新。",
         onDismiss = { if (!saving) confirmDelete = false },
         onConfirm = {
             if (!saving && recordId != null) {
@@ -277,14 +327,19 @@ private fun NumericRecordEditorContent(
     type: RecordTypeEntity?, isEditing: Boolean, loading: Boolean, value: String, note: String,
     recordedAt: Long, saving: Boolean, error: String?, onValueChange: (String) -> Unit, onNoteChange: (String) -> Unit,
     onPickDate: () -> Unit, onPickTime: () -> Unit, onDelete: () -> Unit, onSave: () -> Unit, onBack: () -> Unit,
+    source: Uri? = null, previous: String? = null, onPick: (Uri) -> Unit = {},
 ) {
-    RecordPage(if (isEditing) "编辑数据" else "新增数据", onBack) { padding ->
+    RecordPage(if (isEditing) "编辑记录" else "新增记录", onBack) { padding ->
         Column(
             Modifier.widthIn(max = 600.dp).fillMaxSize().padding(padding).imePadding().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             if (loading) RecordLoading() else {
-                RefinedCard(title = type?.name, subtitle = "记录每一次真实的变化", accent = RefinedTeal) {
+                if (type != null && type.kind != RecordKind.NUMBER) {
+                    if (type.kind == RecordKind.PHOTO) Text(type.name, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = RefinedInk)
+                    PhotoInput(source, previous, type.cameraGuide, !saving, onPick)
+                }
+                if (type?.kind != RecordKind.PHOTO) RefinedCard(title = type?.name, subtitle = "记录每一次真实的变化", accent = RefinedTeal) {
                     RecordField(if (type?.unit.isNullOrBlank()) "数值" else "数值 · ${type?.unit}", value, onValueChange, "填写本次数据", keyboardType = KeyboardType.Decimal, enabled = !saving)
                 }
                 RefinedCard(title = "记录时间") {

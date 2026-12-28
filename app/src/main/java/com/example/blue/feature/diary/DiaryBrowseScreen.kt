@@ -1,8 +1,8 @@
 package com.example.blue.feature.diary
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,10 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,8 +27,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,15 +37,14 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.example.blue.feature.common.RefinedDropdown
+import com.example.blue.feature.common.RefinedMenuItem
+import com.example.blue.feature.common.RefinedDropdownPanel
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,8 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -87,8 +80,6 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import androidx.lifecycle.ViewModel
@@ -443,6 +434,7 @@ fun DiaryBrowseScreen(
     showTopBar: Boolean = true,
     searchOpen: Boolean = false,
     onCloseSearch: () -> Unit = {},
+    initialTag: String? = null,
 ) {
     val factory = remember(repository) { DiaryBrowseViewModel.factory(repository) }
     val browseViewModel: DiaryBrowseViewModel = viewModel(factory = factory)
@@ -451,14 +443,22 @@ fun DiaryBrowseScreen(
     var preview by remember { mutableStateOf<Pair<List<String>, Int>?>(null) }
     var pendingDelete by remember { mutableStateOf<DiaryWithImages?>(null) }
     var timeline by rememberSaveable { mutableStateOf(true) }
+    var tag by rememberSaveable { mutableStateOf(initialTag) }
+    val searching = searchOpen || tag != null
+    fun showTag(value: String) {
+        preview = null
+        tag = value
+        browseViewModel.updateSearch(value)
+    }
     val queryKey = state.filter to state.order
     var retainedQueryKey by remember { mutableStateOf(queryKey) }
 
     fun closeSearch() {
         if (state.filter.keyword.isNotEmpty()) browseViewModel.updateSearch("")
+        tag = null
         onCloseSearch()
     }
-    BackHandler(enabled = searchOpen) { closeSearch() }
+    BackHandler(enabled = searching) { closeSearch() }
     LaunchedEffect(Unit) { browseViewModel.onScreenVisible() }
     LaunchedEffect(queryKey) {
         if (retainedQueryKey != queryKey) {
@@ -466,7 +466,8 @@ fun DiaryBrowseScreen(
             listState.scrollToItem(0)
         }
     }
-    LaunchedEffect(listState, state.items.size, state.canLoadPrevious, state.canLoadNext) {
+    LaunchedEffect(listState, state.items.size, state.canLoadPrevious, state.canLoadNext, searching) {
+        if (searching) return@LaunchedEffect
         snapshotFlow {
             val visible = listState.layoutInfo.visibleItemsInfo
             Pair(visible.firstOrNull()?.index ?: 0, visible.lastOrNull()?.index ?: 0)
@@ -481,7 +482,7 @@ fun DiaryBrowseScreen(
         topBar = {
             if (showTopBar) {
                 CenterAlignedTopAppBar(
-                    title = { Text("全局浏览", color = BrowseTitle, fontWeight = FontWeight.SemiBold) },
+                    title = { Text(if (searching) "搜索日记" else "全局浏览", color = BrowseTitle, fontWeight = FontWeight.SemiBold) },
                     navigationIcon = { AppBackButton(onClick = onBack) },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = BrowseBackground,
@@ -493,27 +494,11 @@ fun DiaryBrowseScreen(
         contentWindowInsets = appScaffoldContentWindowInsets(showTopBar),
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-            if (searchOpen) {
-                val focus = remember { FocusRequester() }
-                LaunchedEffect(Unit) { focus.requestFocus() }
-                OutlinedTextField(
-                    value = state.filter.keyword,
-                    onValueChange = browseViewModel::updateSearch,
-                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
-                    placeholder = { Text("搜索日记正文", color = DiaryMuted) },
-                    leadingIcon = { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(20.dp), DiaryMuted) },
-                    trailingIcon = {
-                        IconButton(::closeSearch) {
-                            Icon(painterResource(R.drawable.ic_close), "关闭搜索", Modifier.size(18.dp), DiaryMuted)
-                        }
-                    },
-                    singleLine = true, shape = CircleShape,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = Color.White, unfocusedContainerColor = Color.White,
-                        focusedTextColor = DiaryInk, unfocusedTextColor = DiaryInk,
-                        focusedBorderColor = DiaryTint, unfocusedBorderColor = DiaryRule,
-                    ),
-                )
+            if (searching) {
+                DiarySearch(repository, imageStorage, state, browseViewModel, tag, ::closeSearch, onOpenDiary,
+                    onPreview = { paths, photo -> preview = paths to photo },
+                    onDelete = { pendingDelete = it })
+                return@Column
             }
             DiaryBrowseControls(state, browseViewModel::applyDateFilter, browseViewModel::setOrder, browseViewModel::updateMood)
             when {
@@ -566,10 +551,15 @@ fun DiaryBrowseScreen(
         )
     }
     preview?.let { (paths, index) ->
-        DiaryStoredImagePreviewDialog(
-            paths = paths,
+        DiaryPhotoViewer(
+            photos = remember(paths, imageStorage) { paths.map { Uri.fromFile(imageStorage.fileFor(it)) } },
             initialIndex = index,
-            imageStorage = imageStorage,
+            details = { page ->
+                DiaryPhotoInfo(repository, paths[page], ::showTag) { id ->
+                    preview = null
+                    onOpenDiary(id)
+                }
+            },
             onDismiss = { preview = null },
         )
     }
@@ -612,16 +602,16 @@ internal fun DiaryBrowseControls(
                         fontSize = 14.sp, color = if (state.filter.mood == null) DiaryInk else DiaryBlue)
                     Icon(painterResource(R.drawable.ic_arrow_down), "按心情筛选", Modifier.size(16.dp), DiaryMuted)
                 }
-                DropdownMenu(moodOpen, { moodOpen = false }, modifier = Modifier.heightIn(max = 370.dp)) {
-                    DropdownMenuItem(
-                        text = { Text("全部心情") },
-                        leadingIcon = { Icon(painterResource(R.drawable.ic_mood_smile), null, Modifier.size(20.dp), DiaryBlue) },
-                        onClick = { onMood(null); moodOpen = false },
-                    )
+                RefinedDropdown(moodOpen, { moodOpen = false }, Modifier.heightIn(max = 370.dp)) {
+                    RefinedMenuItem("全部心情", state.filter.mood == null, R.drawable.ic_mood_smile, DiaryBlue) {
+                        onMood(null)
+                        moodOpen = false
+                    }
                     moodOptions.forEach { mood ->
-                        DropdownMenuItem(text = { DiaryMoodChip(mood, small = true) },
-                            trailingIcon = { if (state.filter.mood == mood.value) BrowseSelectedDot() },
-                            onClick = { onMood(mood.value); moodOpen = false })
+                        RefinedMenuItem(mood.label, state.filter.mood == mood.value, mood.imageRes) {
+                            onMood(mood.value)
+                            moodOpen = false
+                        }
                     }
                 }
             }
@@ -729,13 +719,7 @@ private fun RowScope.BrowseDateDropdown(
                 onDismissRequest = { expanded = false },
                 properties = PopupProperties(focusable = true),
             ) {
-                Surface(
-                    modifier = Modifier.height(260.dp).widthIn(min = 112.dp, max = 280.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    color = BrowseSurface,
-                    border = BorderStroke(1.dp, BrowseBorder),
-                    shadowElevation = 8.dp,
-                ) {
+                RefinedDropdownPanel(Modifier.height(260.dp).width(156.dp)) {
                     LazyColumn(contentPadding = PaddingValues(vertical = 8.dp)) {
                         item(key = "all", contentType = "date-option") {
                             BrowseDateDropdownItem(
@@ -759,14 +743,7 @@ private fun RowScope.BrowseDateDropdown(
                 }
             }
         } else {
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                modifier = Modifier.heightIn(max = 260.dp),
-                shape = RoundedCornerShape(16.dp),
-                containerColor = BrowseSurface,
-                border = BorderStroke(1.dp, BrowseBorder),
-            ) {
+            RefinedDropdown(expanded, { expanded = false }, Modifier.heightIn(max = 260.dp)) {
                 BrowseDateDropdownItem(
                     option = null,
                     selectedValue = value,
@@ -791,24 +768,7 @@ private fun BrowseDateDropdownItem(
     onClick: () -> Unit,
 ) {
     val label = option ?: "全部"
-    DropdownMenuItem(
-        text = {
-            Text(
-                label,
-                fontWeight = if (selectedValue == label) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (selectedValue == label) BrowseBlue else BrowseTitle,
-            )
-        },
-        trailingIcon = { if (selectedValue == label) BrowseSelectedDot() },
-        onClick = onClick,
-    )
-}
-
-@Composable
-private fun BrowseSelectedDot() {
-    Box(
-        modifier = Modifier.size(7.dp).background(BrowseBlue, CircleShape),
-    )
+    RefinedMenuItem(label, selectedValue == label, onClick = onClick)
 }
 
 
@@ -881,9 +841,15 @@ internal fun DiaryTimelineEntry(
                             IconButton({ menu = true }, Modifier.size(36.dp)) {
                                 Icon(painterResource(R.drawable.ic_diary_more), "更多操作", Modifier.size(21.dp), DiaryMuted)
                             }
-                            DropdownMenu(menu, { menu = false }) {
-                                DropdownMenuItem(text = { Text("编辑日记") }, onClick = { menu = false; onOpen() })
-                                DropdownMenuItem(text = { Text("只看当天") }, onClick = { menu = false; onSameDate() })
+                            RefinedDropdown(menu, { menu = false }) {
+                                RefinedMenuItem("编辑日记", icon = R.drawable.ic_home_edit, iconTint = DiaryBlue) {
+                                    menu = false
+                                    onOpen()
+                                }
+                                RefinedMenuItem("只看当天", icon = R.drawable.ic_calendar, iconTint = DiaryBlue) {
+                                    menu = false
+                                    onSameDate()
+                                }
                             }
                         }
                     }
@@ -1085,55 +1051,6 @@ private fun DiaryThumbnail(
         error = painterResource(R.drawable.ic_image_placeholder),
         contentScale = ContentScale.Crop,
     )
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun DiaryStoredImagePreviewDialog(
-    paths: List<String>,
-    initialIndex: Int,
-    imageStorage: DiaryImageStorage,
-    onDismiss: () -> Unit,
-) {
-    if (paths.isEmpty()) return
-    val pagerState = rememberPagerState(
-        initialPage = initialIndex.coerceIn(paths.indices),
-        pageCount = { paths.size },
-    )
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
-    ) {
-        Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 0,
-            ) { page ->
-                AsyncImage(
-                    model = imageStorage.fileFor(paths[page]),
-                    contentDescription = "日记照片原图",
-                    modifier = Modifier.fillMaxSize().padding(vertical = 56.dp),
-                    contentScale = ContentScale.Fit,
-                )
-            }
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
-            ) { Text("关闭", color = Color.White) }
-            Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp),
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.55f),
-            ) {
-                Text(
-                    "${pagerState.currentPage + 1} / ${paths.size}",
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    color = Color.White,
-                )
-            }
-        }
-    }
 }
 
 @Composable

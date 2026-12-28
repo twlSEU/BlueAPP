@@ -31,8 +31,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.example.blue.feature.common.RefinedDropdown
+import com.example.blue.feature.common.RefinedMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
@@ -339,25 +339,12 @@ private fun EventListHeader(filter: EventFilter, onFilterChange: (EventFilter) -
                     )
                 }
             }
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                shape = RoundedCornerShape(18.dp),
-                containerColor = EventSurface,
-            ) {
+            RefinedDropdown(expanded, { expanded = false }) {
                 EventFilter.entries.forEach { option ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                option.label, color = EventTitle,
-                                fontWeight = if (option == filter) FontWeight.SemiBold else FontWeight.Normal,
-                            )
-                        },
-                        onClick = {
-                            onFilterChange(option)
-                            expanded = false
-                        },
-                    )
+                    RefinedMenuItem(option.label, option == filter) {
+                        onFilterChange(option)
+                        expanded = false
+                    }
                 }
             }
         }

@@ -22,11 +22,20 @@ internal fun LifeRecordApp(
     modifier: Modifier = Modifier,
     nightlyRequests: kotlinx.coroutines.flow.Flow<NightlyAction> = kotlinx.coroutines.flow.emptyFlow(),
     paymentRequests: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow(),
+    recordRequests: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow(),
 ) {
     val navController = rememberNavController()
     val application = LocalContext.current.applicationContext as LifeRecordApplication
     val container = application.container
 
+    LaunchedEffect(navController, recordRequests) {
+        recordRequests.collect { id ->
+            val args = navController.currentBackStackEntry?.arguments
+            if (args?.getString("typeId") != id || args.getString("recordId") != "new") {
+                navController.navigate("records/$id/entry/new")
+            }
+        }
+    }
     LaunchedEffect(navController, nightlyRequests) {
         nightlyRequests.collect { action ->
             navController.navigate(action.nightlyRoute()) { launchSingleTop = true }

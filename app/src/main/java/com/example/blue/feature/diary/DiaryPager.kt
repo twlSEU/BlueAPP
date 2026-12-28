@@ -22,6 +22,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.blue.R
+import com.example.blue.feature.common.RefinedDropdown
+import com.example.blue.feature.common.RefinedMenuItem
 import com.example.blue.data.repository.DiaryRepository
 import com.example.blue.feature.common.RecordTabs
 import java.time.LocalDate
@@ -112,11 +114,12 @@ internal fun DiaryYearBar(year: Int, caption: String, onYearChange: (Int) -> Uni
                 Text("${year}年", color = DiaryInk, fontSize = 19.sp, fontWeight = FontWeight.Bold)
                 Icon(painterResource(R.drawable.ic_arrow_down), "选择年份", Modifier.size(19.dp), DiaryInk)
             }
-            DropdownMenu(expanded, { expanded = false }, modifier = Modifier.heightIn(max = 320.dp)) {
+            RefinedDropdown(expanded, { expanded = false }, Modifier.heightIn(max = 320.dp)) {
                 for (option in currentYear downTo minOf(1970, year)) {
-                    DropdownMenuItem(text = {
-                        Text("${option}年", color = if (option == year) DiaryBlue else DiaryInk)
-                    }, onClick = { expanded = false; onYearChange(option) })
+                    RefinedMenuItem("${option}年", option == year) {
+                        expanded = false
+                        onYearChange(option)
+                    }
                 }
             }
         }

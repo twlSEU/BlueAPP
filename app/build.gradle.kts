@@ -17,8 +17,8 @@ android {
         applicationId = "com.example.blue.release"
         minSdk = 24
         targetSdk = 36
-        versionCode = 16
-        versionName = "1.47.15"
+        versionCode = 20
+        versionName = "1.47.19"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -28,6 +28,7 @@ android {
             optimization {
                 // AGP 9's optimizer runs R8 and optimized resource shrinking together.
                 enable = true
+                keepRules { files.add(project.file("mlkit.pro")) }
             }
         }
         create("performance") {
@@ -51,6 +52,9 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // Distribute one APK for all ABIs, extracting only the device's native libraries on install.
+    packaging.jniLibs.useLegacyPackaging = true
 }
 
 room {
@@ -73,6 +77,10 @@ dependencies {
     implementation(libs.androidx.room.ktx)
     implementation(libs.androidx.room.runtime)
     implementation(libs.coil.compose)
+    implementation("com.google.mlkit:image-labeling:17.0.9")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
     ksp(libs.androidx.room.compiler)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))

@@ -1,7 +1,7 @@
 package com.example.blue.feature.accounting
 
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import com.example.blue.feature.common.RefinedDropdown
+import com.example.blue.feature.common.RefinedMenuItem
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -379,29 +379,13 @@ private fun CategoryPanel(
                         open = true
                     },
                 )
-                DropdownMenu(
-                    expanded = open, onDismissRequest = { open = false },
-                    modifier = Modifier.width(222.dp).heightIn(max = 396.dp),
-                    shape = RoundedCornerShape(18.dp), containerColor = Color.White,
-                ) {
+                RefinedDropdown(open, { open = false }, Modifier.width(222.dp).heightIn(max = 396.dp)) {
                     categories.forEach { item ->
-                        val active = item.id == selectedId
-                        DropdownMenuItem(
-                            modifier = Modifier.semantics { selected = active }
-                                .background(if (active) Color(0xFFEEF5FF) else Color.Transparent),
-                            text = { Text(item.name, color = if (active) Blue else Ink, fontSize = 16.sp) },
-                            leadingIcon = {
-                                Icon(painterResource(browseCategoryIconRes(item.name)), null,
-                                    Modifier.size(23.dp), tint = categoryTint(item.name))
-                            },
-                            trailingIcon = if (active) {
-                                { Icon(painterResource(R.drawable.ic_browse_check), null, Modifier.size(19.dp), tint = Blue) }
-                            } else null,
-                            onClick = {
-                                open = false
-                                onChoose(item.id)
-                            },
-                        )
+                        RefinedMenuItem(item.name, item.id == selectedId,
+                            browseCategoryIconRes(item.name), categoryTint(item.name)) {
+                            open = false
+                            onChoose(item.id)
+                        }
                     }
                 }
             }
@@ -409,7 +393,7 @@ private fun CategoryPanel(
     }
 }
 
-private fun categoryTint(name: String): Color = when (name) {
+internal fun categoryTint(name: String): Color = when (name) {
     "交通出行", "交通", "奖金", "理财" -> Color(0xFF05B76F)
     "休闲娱乐", "娱乐", "订阅", "会员" -> Color(0xFF8F61F9)
     "购物", "生活日用", "生活用品", "兼职" -> Color(0xFFEB7B07)

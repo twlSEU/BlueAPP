@@ -11,7 +11,11 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface RecordDao {
     @Query("""
-        SELECT t.id, t.name, t.unit,
+        SELECT t.id, t.name, t.unit, t.kind, t.reminderMinute, t.reminderDays,
+            (SELECT COUNT(DISTINCT date(recordedAt / 1000, 'unixepoch', 'localtime'))
+                FROM numeric_records WHERE typeId = t.id) AS dayCount,
+            (SELECT photo FROM numeric_records WHERE typeId = t.id AND photo IS NOT NULL
+                ORDER BY recordedAt DESC, createdAt DESC, id DESC LIMIT 1) AS latestPhoto,
             (SELECT COUNT(*) FROM numeric_records WHERE typeId = t.id) AS recordCount,
             (SELECT value FROM numeric_records WHERE typeId = t.id
                 ORDER BY recordedAt DESC, createdAt DESC, id DESC LIMIT 1) AS latestValue,
@@ -50,6 +54,17 @@ interface RecordDao {
 
     @Query("SELECT * FROM numeric_records ORDER BY recordedAt, createdAt, id")
     suspend fun getAllRecords(): List<NumericRecordEntity>
+
+    @Query("SELECT photo FROM numeric_records WHERE typeId = :id AND photo IS NOT NULL")
+    suspend fun photos(id: String): List<String>
+
+    @Query("""SELECT photo FROM numeric_records WHERE typeId = :id AND photo IS NOT NULL
+        AND (:exclude IS NULL OR id != :exclude) AND recordedAt <= :at
+        ORDER BY recordedAt DESC, createdAt DESC, id DESC LIMIT 1""")
+    suspend fun previousPhoto(id: String, at: Long, exclude: String?): String?
+
+    @Query("SELECT EXISTS(SELECT 1 FROM numeric_records WHERE typeId = :id AND recordedAt >= :start AND recordedAt < :end)")
+    suspend fun recordedBetween(id: String, start: Long, end: Long): Boolean
 
     @Query("DELETE FROM record_types")
     suspend fun clearTypes()

@@ -33,10 +33,15 @@ class MainActivity : ComponentActivity() {
         if (granted) syncNightlyReminder()
     }
     private val paymentRequests = Channel<String>(Channel.BUFFERED)
+    private val recordRequests = Channel<String>(Channel.BUFFERED)
 
     private fun handleReminder(intent: Intent) {
         NightlyAction.entries.firstOrNull { it.action == intent.action }?.let {
             nightlyRequests.trySend(it)
+            return
+        }
+        if (intent.action == com.example.blue.feature.reminder.RECORD_ACTION) {
+            intent.data?.lastPathSegment?.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,128}")) }?.let { recordRequests.trySend(it) }
             return
         }
         if (intent.action != PAYMENT_ACTION) return
@@ -57,6 +62,7 @@ class MainActivity : ComponentActivity() {
         resumeWalletForeground()
         syncNightlyReminder()
         lifecycleScope.launch { autoSleep.sync() }
+        lifecycleScope.launch { (application as LifeRecordApplication).container.recordRepository.syncReminders() }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -71,12 +77,16 @@ class MainActivity : ComponentActivity() {
                 darkScrim = Color.argb(0xE6, 0x10, 0x18, 0x20),
             ),
         )
-        if (savedInstanceState == null) handleReminder(intent)
+        if (savedInstanceState == null) {
+            handleReminder(intent)
+            (application as LifeRecordApplication).container.diaryPhotoAnalysis.request()
+        }
         val requests = paymentRequests.receiveAsFlow()
         val nightly = nightlyRequests.receiveAsFlow()
+        val projects = recordRequests.receiveAsFlow()
         setContent {
             BlueTheme {
-                LifeRecordApp(paymentRequests = requests, nightlyRequests = nightly)
+                LifeRecordApp(paymentRequests = requests, nightlyRequests = nightly, recordRequests = projects)
             }
         }
         if (Build.VERSION.SDK_INT >= 33 && intent.action == Intent.ACTION_MAIN &&

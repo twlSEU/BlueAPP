@@ -30,6 +30,8 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.blue.R
+import com.example.blue.feature.common.RefinedDropdown
+import com.example.blue.feature.common.RefinedMenuItem
 import com.example.blue.data.local.entity.AccountCategoryEntity
 import com.example.blue.data.repository.AccountBrowseFilter
 import com.example.blue.data.repository.AccountBrowseSortField
@@ -338,29 +340,16 @@ internal fun BrowseCategoryMenu(
                 null, Modifier.size(18.dp), tint,
             )
         }
-        DropdownMenu(
-            expanded, { expanded = false }, shape = RoundedCornerShape(16.dp),
-            containerColor = BrowseSurface, modifier = Modifier.heightIn(max = 360.dp),
-        ) {
+        RefinedDropdown(expanded, { expanded = false }, Modifier.heightIn(max = 360.dp)) {
             (listOf(null) + visible).forEach { category ->
-                val active = category?.id == options.categoryId
-                val color = if (active) BrowseAccent else BrowseText
-                DropdownMenuItem(
-                    text = { Text(category?.name ?: "全部分类", color = color) },
-                    leadingIcon = {
-                        Icon(
-                            painterResource(category?.let { browseCategoryIconRes(it.name) } ?: R.drawable.ic_grid),
-                            null, Modifier.size(20.dp), color,
-                        )
-                    },
-                    trailingIcon = {
-                        if (active) Icon(painterResource(R.drawable.ic_browse_check), null, Modifier.size(18.dp), color)
-                    },
-                    onClick = {
-                        onApply(options.copy(categoryId = category?.id))
-                        expanded = false
-                    },
-                )
+                RefinedMenuItem(
+                    category?.name ?: "全部分类", category?.id == options.categoryId,
+                    category?.let { browseCategoryIconRes(it.name) } ?: R.drawable.ic_grid,
+                    category?.let { categoryTint(it.name) } ?: BrowseAccent,
+                ) {
+                    onApply(options.copy(categoryId = category?.id))
+                    expanded = false
+                }
             }
         }
     }
@@ -426,18 +415,12 @@ internal fun BrowseSortMenu(options: BrowseOptions, onApply: (BrowseOptions) -> 
             Icon(painterResource(R.drawable.ic_browse_sort), "排序方式", Modifier.size(17.dp), BrowseMuted)
             Text(selected.first, fontSize = 14.sp, color = BrowseMuted, fontWeight = FontWeight.Medium)
         }
-        DropdownMenu(expanded, { expanded = false }, shape = RoundedCornerShape(16.dp), containerColor = BrowseSurface) {
+        RefinedDropdown(expanded, { expanded = false }) {
             sorts.forEach { sort ->
-                DropdownMenuItem(
-                    text = { Text(sort.first, color = if (selected == sort) BrowseAccent else BrowseText) },
-                    trailingIcon = {
-                        if (selected == sort) Icon(painterResource(R.drawable.ic_browse_check), null, Modifier.size(18.dp), BrowseAccent)
-                    },
-                    onClick = {
-                        onApply(options.copy(sortField = sort.second, ascending = sort.third))
-                        expanded = false
-                    },
-                )
+                RefinedMenuItem(sort.first, selected == sort) {
+                    onApply(options.copy(sortField = sort.second, ascending = sort.third))
+                    expanded = false
+                }
             }
         }
     }

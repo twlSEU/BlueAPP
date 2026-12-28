@@ -35,7 +35,7 @@ internal fun rememberNightlyReminderStatus(): NightlyReminderStatus {
     return status
 }
 
-internal fun Context.openReminderSettings(status: NightlyReminderStatus) {
+internal fun Context.openReminderSettings(status: NightlyReminderStatus, channel: String = NIGHTLY_CHANNEL) {
     val requestExact = status == NightlyReminderStatus.NEEDS_EXACT_ALARM
     val app = "package:$packageName".toUri()
     val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app)
@@ -44,7 +44,7 @@ internal fun Context.openReminderSettings(status: NightlyReminderStatus) {
         Build.VERSION.SDK_INT >= 26 && NotificationManagerCompat.from(this).areNotificationsEnabled() ->
             Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-                .putExtra(Settings.EXTRA_CHANNEL_ID, NIGHTLY_CHANNEL)
+                .putExtra(Settings.EXTRA_CHANNEL_ID, channel)
         Build.VERSION.SDK_INT >= 26 -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
             .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
         else -> details

@@ -41,6 +41,7 @@ internal fun SettingsScreen(
     onBack: () -> Unit,
     onOpenPayments: () -> Unit,
     onBackup: (BackupAction) -> Unit,
+    onDiaryAnalysis: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val reminder = rememberNightlyReminderStatus()
@@ -54,6 +55,7 @@ internal fun SettingsScreen(
             onOpenReminder = { context.openReminderSettings(reminder) },
             onOpenPayments = onOpenPayments,
             onBackup = onBackup,
+            onDiaryAnalysis = onDiaryAnalysis,
             sleep = sleep,
             onToggleSleep = toggleSleep,
             onSleepPermission = openPermission,
@@ -73,6 +75,7 @@ internal fun SettingsContent(
     sleep: AutoSleepStatus = AutoSleepStatus(),
     onToggleSleep: () -> Unit = {},
     onSleepPermission: () -> Unit = {},
+    onDiaryAnalysis: () -> Unit = {},
 ) {
     HomeScaffold { colors, darkTheme ->
         val margin = if (maxWidth < 360.dp) 12.dp else 16.dp
@@ -121,6 +124,11 @@ internal fun SettingsContent(
                 )
                 Spacer(Modifier.height(4.dp))
                 SettingsHeading("数据管理", colors)
+                SettingsRow(
+                    title = "智能照片分析", detail = "本地识别日记照片，管理分类与进度",
+                    icon = R.drawable.ic_search, colors = colors,
+                    palette = featurePalette(FeatureAccent.PRIMARY, darkTheme), onClick = onDiaryAnalysis,
+                )
                 SettingsRow(
                     title = "导出备份", detail = "将数据和图片保存为 ZIP 文件",
                     icon = R.drawable.ic_home_export, colors = colors,

@@ -27,8 +27,50 @@ private const val DIARY_FILTER = """
       )))
 """
 
+data class DiaryPhotoRow(
+    val id: String, val diaryId: String, val localPath: String, val diaryDate: LocalDate, val labels: String?,
+)
+
+data class DiaryPhotoStats(
+    val total: Int = 0, val complete: Int = 0, val failed: Int = 0, val recent: Int = 0,
+) {
+    val pending get() = total - complete - failed
+    val history get() = pending - recent
+}
+
+private const val PHOTO_ROWS = """
+    SELECT i.id, i.diaryId, i.localPath, d.diaryDate, i.labels
+    FROM diary_images i JOIN diaries d ON d.id = i.diaryId
+"""
+
 @Dao
 interface DiaryDao {
+    @Query(PHOTO_ROWS + """
+        WHERE (:start IS NULL OR d.diaryDate >= :start) AND (:end IS NULL OR d.diaryDate < :end)
+        AND (:mood IS NULL OR EXISTS (SELECT 1 FROM diary_moods m WHERE m.diaryId = d.id AND m.mood = :mood)
+            OR (d.mood = :mood AND NOT EXISTS (SELECT 1 FROM diary_moods m WHERE m.diaryId = d.id)))
+        ORDER BY d.diaryDate DESC, d.diaryTime DESC, d.id DESC, i.sortOrder, i.id
+    """)
+    fun photoRows(start: LocalDate?, end: LocalDate?, mood: Int?): Flow<List<DiaryPhotoRow>>
+
+    @Query(PHOTO_ROWS + " WHERE i.localPath = :path LIMIT 1")
+    fun photoRow(path: String): Flow<DiaryPhotoRow?>
+
+    @Query("""SELECT COUNT(*) AS total, COUNT(CASE WHEN labels != '!' THEN 1 END) AS complete,
+        COUNT(CASE WHEN labels = '!' THEN 1 END) AS failed,
+        COUNT(CASE WHEN labels IS NULL AND historical = 0 THEN 1 END) AS recent FROM diary_images""")
+    fun photoStats(): Flow<DiaryPhotoStats>
+
+    @Query("""SELECT * FROM diary_images WHERE labels IS NULL AND historical = :history
+        ORDER BY createdAt DESC, id LIMIT 16""")
+    suspend fun pendingPhotos(history: Boolean): List<DiaryImageEntity>
+
+    @Query("UPDATE diary_images SET labels = :labels WHERE id = :id AND localPath = :path AND labels IS NULL")
+    suspend fun setLabels(id: String, path: String, labels: String)
+
+    @Query("UPDATE diary_images SET labels = NULL, historical = 1 WHERE :all OR labels = '!'")
+    suspend fun resetLabels(all: Boolean)
+
     @Query("SELECT COUNT(*) FROM diaries")
     fun observeDiaryCount(): Flow<Int>
 

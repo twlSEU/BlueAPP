@@ -26,6 +26,7 @@ import com.example.blue.data.local.entity.SleepSource
 import com.example.blue.data.repository.SleepRepository
 import com.example.blue.feature.common.AppDatePickerDialog
 import com.example.blue.feature.common.AppTimePickerDialog
+import com.example.blue.feature.common.overviewSurface
 import com.example.blue.ui.theme.BlueTheme
 import java.time.LocalDate
 import java.time.LocalTime
@@ -159,14 +160,16 @@ private fun SleepEditorContent(
                     }
                     item {
                         val nextDay = state.sleepTimeText.toLocalTimeOrNull()?.isBefore(SleepDateRules.dayBoundary) == true
-                        Column(Modifier.fillMaxWidth().nightSky()
+                        Column(Modifier.fillMaxWidth().overviewSurface()
                             .clickable(enabled = enabled, onClickLabel = "选择入睡时间", onClick = onSelectSleepTime)
-                            .padding(horizontal = 20.dp, vertical = 19.dp)) {
-                            Text("入睡时间", fontSize = 15.sp, fontWeight = FontWeight.Medium, color = SleepMuted)
-                            Row(Modifier.fillMaxWidth(.7f).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                            .padding(horizontal = 20.dp, vertical = 16.dp)) {
+                            Text("入睡时间", Modifier.heightIn(min = 26.dp), fontSize = 14.sp, lineHeight = 20.sp,
+                                fontWeight = FontWeight.Medium, color = Color(0xFF555F70))
+                            Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(state.sleepTimeText.ifBlank { "--:--" }, Modifier.weight(1f, fill = false),
-                                    autoSize = TextAutoSize.StepBased(24.sp, 43.sp), maxLines = 1,
-                                    lineHeight = 54.sp, fontWeight = FontWeight.Bold, color = SleepInk)
+                                    autoSize = TextAutoSize.StepBased(20.sp, 43.sp, .5.sp), maxLines = 1,
+                                    lineHeight = 51.sp, letterSpacing = (-.9).sp, fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF080D16))
                                 Icon(painterResource(R.drawable.ic_arrow_down), null, Modifier.size(22.dp), SleepMuted)
                             }
                             val hint = when {

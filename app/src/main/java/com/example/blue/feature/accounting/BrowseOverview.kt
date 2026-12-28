@@ -27,6 +27,9 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.blue.R
+import com.example.blue.feature.common.RefinedDropdown
+import com.example.blue.feature.common.RefinedMenuItem
+import com.example.blue.feature.common.RefinedMenuDivider
 import com.example.blue.core.util.AmountUtils
 import com.example.blue.data.local.entity.AccountCategoryEntity
 import com.example.blue.data.repository.AccountPeriodSummary
@@ -111,26 +114,20 @@ private fun BrowsePeriodMenu(options: BrowseOptions, onApply: (BrowseOptions) ->
     val current = LocalDate.now().year
     Box {
         RecordPeriodButton(period) { expanded = true }
-        DropdownMenu(expanded, { expanded = false }, shape = RoundedCornerShape(16.dp), containerColor = BrowseSurface) {
+        RefinedDropdown(expanded, { expanded = false }) {
             val years = (current downTo current - 4).toList()
             (years + listOf(null)).forEach { year ->
                 val label = year?.let { "${it}年" } ?: "全部时间"
-                DropdownMenuItem(
-                    text = { Text(label, color = if (label == period) BrowseAccent else BrowseText) },
-                    onClick = {
-                        expanded = false
-                        onApply(options.copy(year = year, month = null, custom = null))
-                    },
-                )
-            }
-            HorizontalDivider(color = BrowseBorder)
-            DropdownMenuItem(
-                text = { Text("更多时间范围", color = BrowseAccent) },
-                onClick = {
+                RefinedMenuItem(label, label == period) {
                     expanded = false
-                    onFilter()
-                },
-            )
+                    onApply(options.copy(year = year, month = null, custom = null))
+                }
+            }
+            RefinedMenuDivider()
+            RefinedMenuItem("更多时间范围", icon = R.drawable.ic_calendar, iconTint = BrowseAccent) {
+                expanded = false
+                onFilter()
+            }
         }
     }
 }

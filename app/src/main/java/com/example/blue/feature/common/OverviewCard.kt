@@ -29,7 +29,7 @@ private val OverviewShape = RoundedCornerShape(22.dp)
 private val Ink = Color(0xFF080D16)
 private val Muted = Color(0xFF555F70)
 
-private fun Modifier.overviewSurface() = clip(OverviewShape).drawWithCache {
+internal fun Modifier.overviewSurface() = clip(OverviewShape).drawWithCache {
     val base = Brush.linearGradient(
         listOf(Color(0xFFF8FCFF), Color(0xFFE4F0FF), Color(0xFFD9E1FF)),
         end = Offset(size.width, size.height),

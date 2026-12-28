@@ -15,7 +15,13 @@ import kotlinx.coroutines.flow.Flow
 class OfflineDiaryRepository(
     private val database: AppDatabase,
     private val diaryDao: DiaryDao,
+    private val onPhotosChanged: () -> Unit = {},
 ) : DiaryRepository {
+    override fun photoRows(filter: DiaryBrowseFilter) =
+        diaryDao.photoRows(filter.startDate, filter.endDateExclusive, filter.mood)
+
+    override fun photoRow(path: String) = diaryDao.photoRow(path)
+
     override fun observeYear(year: Int): Flow<List<DiaryWithImages>> =
         diaryDao.observeDiaries(
             startDate = LocalDate.of(year, 1, 1),
@@ -134,9 +140,12 @@ class OfflineDiaryRepository(
             // Keep one value in the legacy column for compatibility; the child
             // table below is the source of truth for all selected moods.
             diaryDao.upsertDiary(diary.copy(mood = moods.minOrNull()))
+            val retained = diaryDao.getImages(diary.id).associateBy { it.localPath }
             diaryDao.deleteImages(diary.id)
             if (images.isNotEmpty()) {
-                diaryDao.upsertImages(images.sortedBy(DiaryImageEntity::sortOrder))
+                diaryDao.upsertImages(images.sortedBy(DiaryImageEntity::sortOrder).map { image ->
+                    retained[image.localPath]?.copy(sortOrder = image.sortOrder) ?: image
+                })
             }
             diaryDao.deleteMoods(diary.id)
             if (moods.isNotEmpty()) {
@@ -147,6 +156,7 @@ class OfflineDiaryRepository(
                 )
             }
         }
+        if (images.isNotEmpty()) onPhotosChanged()
     }
 
     override suspend fun deleteDiary(id: String): List<String> = database.withTransaction {

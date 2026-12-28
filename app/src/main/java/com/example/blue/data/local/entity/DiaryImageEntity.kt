@@ -23,4 +23,7 @@ data class DiaryImageEntity(
     val localPath: String,
     val sortOrder: Int,
     val createdAt: Long,
+    // null = waiting, "" = analyzed with no confident labels, "!" = unreadable.
+    val labels: String? = null,
+    val historical: Boolean = false,
 )

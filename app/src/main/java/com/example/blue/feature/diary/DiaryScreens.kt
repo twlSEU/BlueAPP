@@ -8,7 +8,6 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,7 +23,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,8 +31,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.TextAutoSize
@@ -93,8 +89,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
@@ -486,6 +480,7 @@ fun DiaryEditorScreen(
     onSaved: () -> Unit,
     onBack: () -> Unit,
     onShowMessage: ((String, Boolean) -> Unit)? = null,
+    onSearchTag: (String) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -668,10 +663,16 @@ fun DiaryEditorScreen(
         )
     }
     previewIndex?.let { index ->
-        ImagePreviewDialog(
-            photos = photos,
+        DiaryPhotoViewer(
+            photos = photos.map { it.model(imageStorage) },
             initialIndex = index,
-            imageStorage = imageStorage,
+            details = if (diaryId == null) null else ({ page ->
+                val existing = photos[page] as? PhotoReference.Existing
+                if (existing != null) DiaryPhotoInfo(repository, existing.localPath, onTag = {
+                    previewIndex = null
+                    onSearchTag(it)
+                }, onDiary = { previewIndex = null })
+            }),
             onDismiss = { previewIndex = null },
         )
     }
@@ -1106,17 +1107,17 @@ private fun DiaryMonthFloatingAction(onClick: () -> Unit) {
 }
 
 internal sealed interface PhotoReference {
-    fun model(storage: DiaryImageStorage): Any
+    fun model(storage: DiaryImageStorage): Uri
 
     data class Existing(val localPath: String) : PhotoReference {
-            override fun model(storage: DiaryImageStorage): Any = storage.fileFor(localPath)
+        override fun model(storage: DiaryImageStorage): Uri = Uri.fromFile(storage.fileFor(localPath))
     }
 
     data class New(
         val uri: Uri,
         val selectionId: String = UUID.randomUUID().toString(),
     ) : PhotoReference {
-            override fun model(storage: DiaryImageStorage): Any = uri
+        override fun model(storage: DiaryImageStorage): Uri = uri
     }
 }
 
@@ -1148,75 +1149,6 @@ private val photoReferenceListSaver = listSaver<List<PhotoReference>, String>(
         }
     },
 )
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun ImagePreviewDialog(
-    photos: List<PhotoReference>,
-    initialIndex: Int,
-    imageStorage: DiaryImageStorage,
-    onDismiss: () -> Unit,
-) {
-    val pagerState = rememberPagerState(
-        initialPage = initialIndex.coerceIn(photos.indices),
-        pageCount = { photos.size },
-    )
-    Dialog(
-        onDismissRequest = onDismiss,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false,
-        ),
-    ) {
-        Box(
-            modifier = Modifier.fillMaxSize().background(Color.Black),
-        ) {
-            HorizontalPager(
-                state = pagerState,
-                modifier = Modifier.fillMaxSize(),
-                beyondViewportPageCount = 0,
-            ) { page ->
-                PreviewImage(model = photos[page].model(imageStorage))
-            }
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(12.dp),
-            ) {
-                Text("关闭", color = Color.White)
-            }
-            Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(20.dp),
-                shape = CircleShape,
-                color = Color.Black.copy(alpha = 0.55f),
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text("${pagerState.currentPage + 1} / ${photos.size}", color = Color.White)
-                    if (photos.size > 1) Text("左右滑动切换", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.72f))
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PreviewImage(model: Any) {
-    Box(
-        modifier = Modifier.fillMaxSize().background(Color.Black),
-        contentAlignment = Alignment.Center,
-    ) {
-        AsyncImage(
-            model = model,
-            contentDescription = "照片原图",
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(vertical = 56.dp),
-            contentScale = ContentScale.Fit,
-        )
-    }
-}
 
 private fun String.toLocalDateOrNull(): LocalDate? = try {
     LocalDate.parse(this, dateFormatter)

@@ -6,6 +6,9 @@ import androidx.room.withTransaction
 import com.example.blue.core.database.AppDatabase
 import com.example.blue.core.util.AmountUtils
 import com.example.blue.data.local.DiaryImageStorage
+import com.example.blue.data.local.RecordPhotos
+import com.example.blue.data.local.entity.RecordKind
+import com.example.blue.feature.reminder.RecordReminders
 import com.example.blue.data.local.TimeImageStorage
 import com.example.blue.data.local.entity.ExpenseTopic
 import com.example.blue.data.local.entity.TopicExclusion
@@ -61,7 +64,10 @@ class BackupManager(
     private val database: AppDatabase,
     private val imageStorage: DiaryImageStorage,
     private val timeImageStorage: TimeImageStorage,
+    private val onDiaryPhotosRestored: () -> Unit = {},
 ) {
+    private val recordPhotos = RecordPhotos(context)
+
     suspend fun exportTo(uri: Uri) = withContext(Dispatchers.IO) {
         val diaryDao = database.diaryDao()
         val accountDao = database.accountDao()
@@ -86,6 +92,10 @@ class BackupManager(
         val availableTimeImages = timeEvents.mapNotNull(TimeEventEntity::imagePath).distinct().mapNotNull { path ->
             timeImageStorage.fileFor(path).takeIf(File::isFile)
         }
+        val recordImages = numericRecords.mapNotNull { it.photo }.distinct().map(recordPhotos::file)
+        require(recordImages.all { it.isFile && it.length() in 1..MAX_IMAGE_BYTES }) { "有记录照片缺失或过大，无法完整备份" }
+        require(recordImages.sumOf { it.length() } + availableTimeImages.sumOf { it.length() } +
+            availableImages.sumOf { imageStorage.fileFor(it.localPath).length() } < MAX_BACKUP_BYTES) { "照片总量超过备份容量" }
         val manifest = JSONObject().apply {
             put("formatVersion", FORMAT_VERSION)
             put("categoryCatalog", 10)
@@ -100,7 +110,7 @@ class BackupManager(
             put("timeEventCount", timeEvents.size)
             put("recordTypeCount", recordTypes.size)
             put("numericRecordCount", numericRecords.size)
-            put("imageCount", availableImages.size + availableTimeImages.size)
+            put("imageCount", availableImages.size + availableTimeImages.size + recordImages.size)
         }
         context.contentResolver.openOutputStream(uri)?.use { output ->
             ZipOutputStream(output.buffered()).use { zip ->
@@ -123,6 +133,11 @@ class BackupManager(
                 writeText(zip, "topics.json", topicsJson(topics.first, topics.second).toString())
                 writeText(zip, "accounts.csv", accountsCsv(accounts, categories.associateBy { it.id }))
                 writeText(zip, "records.json", recordsJson(recordTypes, numericRecords).toString())
+                recordImages.forEach { file ->
+                    zip.putNextEntry(ZipEntry("record_images/${file.name}"))
+                    file.inputStream().use { it.copyTo(zip) }
+                    zip.closeEntry()
+                }
                 availableImages.forEach { image ->
                     val file = imageStorage.fileFor(image.localPath)
                     require(file.length() <= MAX_IMAGE_BYTES) { "图片文件过大，无法导出：${file.name}" }
@@ -158,6 +173,7 @@ class BackupManager(
         val timeImageDirectory = timeImageStorage.fileFor(TimeImageStorage.DIRECTORY_NAME)
         val filesPresentBeforeRestore = imageDirectory.listFiles().orEmpty().toSet()
         val timeFilesPresentBeforeRestore = timeImageDirectory.listFiles().orEmpty().toSet()
+        val recordStaging = File(staging, "records").also(File::mkdirs)
         val installedFiles = mutableListOf<File>()
         var databaseCommitted = false
         try {
@@ -181,7 +197,7 @@ class BackupManager(
                 }
 
                 val recordData = if (manifest.formatVersion >= RECORD_BACKUP_VERSION) {
-                    parseRecordData(JSONObject(readText(zip, "records.json")))
+                    parseRecordData(JSONObject(readText(zip, "records.json")), zip, recordStaging, manifest.formatVersion)
                 } else RecordBackupData(emptyList(), emptyList())
 
                 diaryStaging.listFiles().orEmpty().forEach { source ->
@@ -201,6 +217,14 @@ class BackupManager(
                     installedFiles += destination
                 }
 
+                recordStaging.listFiles().orEmpty().forEach { source ->
+                    val target = recordPhotos.file(source.name)
+                    recordPhotos.directory.mkdirs()
+                    check(target.createNewFile()) { "无法恢复记录照片" }
+                    installedFiles += target
+                    source.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+                }
+                val removableRecordPhotos = recordData.records.mapNotNullTo(mutableSetOf()) { it.photo }
                 val obsoleteMergedImagePaths = mutableSetOf<String>()
                 val obsoleteMergedTimeImagePaths = mutableSetOf<String>()
                 database.withTransaction {
@@ -218,6 +242,7 @@ class BackupManager(
                         sleepRecordDao.clearAllRecords()
                         timeDao.clearEvents()
                         timeDao.clearProfile()
+                        recordDao.getAllRecords().mapNotNullTo(removableRecordPhotos) { it.photo }
                         recordDao.clearTypes()
                     }
                     val plan = categoriesForRestore(
@@ -277,14 +302,18 @@ class BackupManager(
                     recordData.types.forEach { imported ->
                         val existing = recordDao.getType(imported.id)
                         if (existing == null || imported.updatedAt >= existing.updatedAt) {
-                            recordDao.upsertType(imported.copy(createdAt = existing?.createdAt ?: imported.createdAt))
+                            val kind = if (existing?.kind == RecordKind.BOTH && imported.kind == RecordKind.NUMBER)
+                                RecordKind.BOTH else imported.kind
+                            recordDao.upsertType(imported.copy(createdAt = existing?.createdAt ?: imported.createdAt, kind = kind))
                         }
                     }
                     recordData.records.forEach { imported ->
                         val existing = recordDao.getRecord(imported.id)
                         require(existing == null || existing.typeId == imported.typeId) { "备份中的数据与已有记录项目不匹配" }
                         if (existing == null || imported.updatedAt >= existing.updatedAt) {
+                            existing?.photo?.let(removableRecordPhotos::add)
                             recordDao.upsertRecord(imported.copy(createdAt = existing?.createdAt ?: imported.createdAt))
+                            imported.photo?.let(removableRecordPhotos::remove)
                         }
                     }
                     timeData.profile?.let { profile -> timeDao.upsertProfile(profile) }
@@ -300,6 +329,9 @@ class BackupManager(
                     }
                 }
                 databaseCommitted = true
+                onDiaryPhotosRestored()
+                removableRecordPhotos.forEach { recordPhotos.file(it).delete() }
+                RecordReminders(context, database.recordDao()).sync()
 
                 if (mode == RestoreMode.REPLACE) {
                     filesPresentBeforeRestore.forEach { oldFile -> runCatching { oldFile.delete() } }
@@ -360,6 +392,7 @@ class BackupManager(
                                 put("path", "images/${File(image.localPath).name}")
                                 put("sortOrder", image.sortOrder)
                                 put("createdAt", image.createdAt)
+                                image.labels?.takeUnless { it == "!" }?.let { put("localLabelsV1", it) }
                             })
                         }
                     })
@@ -414,6 +447,9 @@ class BackupManager(
                     localPath = "${DiaryImageStorage.DIRECTORY_NAME}/$fileName",
                     sortOrder = image.optInt("sortOrder", imageIndex),
                     createdAt = image.optLong("createdAt", System.currentTimeMillis()),
+                    historical = true,
+                    labels = image.optString("localLabelsV1", "!")
+                        .takeIf { it.isEmpty() || it.matches(Regex("[0-9]{1,3}(,[0-9]{1,3}){0,7}")) },
                 )
             }
             result += ImportedDiary(
@@ -586,35 +622,67 @@ class BackupManager(
         put("types", JSONArray().also { result ->
             types.forEach { type -> result.put(JSONObject().apply {
                 put("id", type.id); put("name", type.name); put("unit", type.unit)
+                put("kind", type.kind.name)
+                put("reminderMinute", type.reminderMinute)
+                put("reminderDays", type.reminderDays)
+                put("skipRecorded", type.skipRecorded)
+                put("cameraGuide", type.cameraGuide)
                 put("createdAt", type.createdAt); put("updatedAt", type.updatedAt)
             }) }
         })
         put("records", JSONArray().also { result ->
             records.forEach { record -> result.put(JSONObject().apply {
-                put("id", record.id); put("typeId", record.typeId); put("value", record.value)
+                put("id", record.id); put("typeId", record.typeId); put("value", record.value ?: JSONObject.NULL)
+                record.photo?.let { put("photo", "record_images/$it") }
                 put("recordedAt", record.recordedAt); put("note", record.note)
                 put("createdAt", record.createdAt); put("updatedAt", record.updatedAt)
             }) }
         })
     }
 
-    private fun parseRecordData(json: JSONObject): RecordBackupData {
+    private fun parseRecordData(json: JSONObject, zip: ZipFile, staging: File, version: Int): RecordBackupData {
+        val withPhotos = version >= RECORD_PHOTO_VERSION
+        val used = mutableSetOf<String>()
+        var remaining = MAX_BACKUP_BYTES
+        fun restorePhoto(path: String): String {
+            val name = path.removePrefix("record_images/")
+            require(path == "record_images/$name" && used.add(name)) { "记录照片路径无效或重复" }
+            val ext = recordPhotos.file(name).extension
+            val entry = zip.getEntry(path) ?: error("备份缺少记录照片")
+            require(!entry.isDirectory && entry.size in 1..minOf(remaining, MAX_IMAGE_BYTES)) { "记录照片大小无效" }
+            val image = File(staging, "${UUID.randomUUID()}.$ext")
+            zip.getInputStream(entry).use { input ->
+                image.outputStream().use { copyWithLimit(input, it, minOf(remaining, MAX_IMAGE_BYTES)) }
+            }
+            remaining -= image.length()
+            RecordPhotos.verify(image)
+            return image.name
+        }
         val typesArray = json.getJSONArray("types")
         val types = (0 until typesArray.length()).map { index ->
             val item = typesArray.getJSONObject(index)
-            RecordTypeEntity(item.getString("id"), item.getString("name"), item.getString("unit"), item.getLong("createdAt"), item.getLong("updatedAt"))
+            RecordTypeEntity(item.getString("id"), item.getString("name"), item.getString("unit"), item.getLong("createdAt"), item.getLong("updatedAt"),
+                kind = if (withPhotos) RecordKind.valueOf(item.getString("kind")) else RecordKind.NUMBER,
+                reminderMinute = if (withPhotos && !item.isNull("reminderMinute")) item.getInt("reminderMinute") else null,
+                reminderDays = item.optInt("reminderDays", 127), skipRecorded = item.optBoolean("skipRecorded", true),
+                cameraGuide = item.optBoolean("cameraGuide", false))
                 .also { require(it.id.isNotBlank()) { "备份中的记录项目 ID 为空" }; validateRecordType(it) }
         }
         val recordsArray = json.getJSONArray("records")
-        val typeIds = types.map { it.id }.toSet()
+        val typeIds = types.associateBy { it.id }
         require(typeIds.size == types.size) { "备份包含重复的记录项目 ID" }
         val records = (0 until recordsArray.length()).map { index ->
             val item = recordsArray.getJSONObject(index)
             NumericRecordEntity(
-                item.getString("id"), item.getString("typeId"), item.getDouble("value"),
+                item.getString("id"), item.getString("typeId"), if (withPhotos && item.isNull("value")) null else item.getDouble("value"),
                 item.getLong("recordedAt"), item.getString("note"), item.getLong("createdAt"), item.getLong("updatedAt"),
+                photo = if (withPhotos && !item.isNull("photo")) restorePhoto(item.getString("photo")) else null,
             ).also {
                 require(it.id.isNotBlank() && it.typeId in typeIds) { "备份中的数据缺少对应记录项目" }
+                val kind = typeIds.getValue(it.typeId).kind
+                require((kind == RecordKind.PHOTO) == (it.value == null) && (kind != RecordKind.NUMBER || it.photo == null)) {
+                    "备份数据与项目类型不匹配"
+                }
                 validateNumericRecord(it)
             }
         }
@@ -781,7 +849,8 @@ class BackupManager(
     private data class RecordBackupData(val types: List<RecordTypeEntity>, val records: List<NumericRecordEntity>)
 
     private companion object {
-        const val FORMAT_VERSION = 8
+        const val FORMAT_VERSION = 9
+        const val RECORD_PHOTO_VERSION = 9
         const val TOPIC_BACKUP_VERSION = 8
         const val EXPENSE_CATEGORY_VERSION = 7
         const val MIN_SUPPORTED_FORMAT_VERSION = 1
